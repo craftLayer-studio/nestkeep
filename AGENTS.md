@@ -8,7 +8,7 @@ Read this before editing any NestKeep doc or building any NestKeep feature.
 2. Wedge: rent collection that runs itself (UPI Autopay, reminders, late fees) plus a QR in every room and common area for complaints, maintenance, meal opt-out and visitor log.
 3. Money story: owner gets rent on time, saves food cost, recovers electricity cost, and fills vacant beds faster.
 4. Priced per bed per month, anchored to Indian PG software at ₹26–₹35 per bed.
-5. India-first, built on the shared [`core/`](../core/README.md) platform.
+5. India-first, built on the shared [`core/`](https://github.com/craftLayer-studio/craftlayer-core/blob/main/README.md) platform.
 
 ## Reading order
 
@@ -61,6 +61,6 @@ Read this before editing any NestKeep doc or building any NestKeep feature.
 
 ## Rules for agents editing these docs
 
-- Follow [CONVENTIONS.md](../CONVENTIONS.md): sources with access date, unsourced numbers labelled **(estimate)**.
+- Follow [CONVENTIONS.md](https://github.com/craftLayer-studio/craftlayer-products/blob/main/CONVENTIONS.md): sources with access date, unsourced numbers labelled **(estimate)**.
 - Reference core modules instead of re-specifying them.
 - Tie every new feature to one metric: acquisition, activation, retention, revenue or referral.

@@ -47,7 +47,7 @@ Annual billing: 2 months free. KYC verification and WhatsApp messages billed per
 
 ## Built on the shared core
 
-QR engine, public pages, payments (Razorpay/UPI and Autopay), CRM, WhatsApp messaging, staff app, analytics and onboarding wizard come from [`core/`](../core/README.md). NestKeep adds: property, room and bed inventory; tenancy ledger; KYC vault and verification packet; meal plan and opt-out; meter readings; visitor log; notice and deposit settlement.
+QR engine, public pages, payments (Razorpay/UPI and Autopay), CRM, WhatsApp messaging, staff app, analytics and onboarding wizard come from [`core/`](https://github.com/craftLayer-studio/craftlayer-core/blob/main/README.md). NestKeep adds: property, room and bed inventory; tenancy ledger; KYC vault and verification packet; meal plan and opt-out; meter readings; visitor log; notice and deposit settlement.
 
 ## Documents
 
@@ -60,3 +60,9 @@ QR engine, public pages, payments (Razorpay/UPI and Autopay), CRM, WhatsApp mess
 | [04-market-research.md](docs/04-market-research.md) | Market size, competitors, pricing benchmarks, regulation, sources |
 | [05-pricing-and-revenue.md](docs/05-pricing-and-revenue.md) | Tiers, add-ons, unit economics, 12-month scenarios |
 | [06-go-to-market-and-onboarding.md](docs/06-go-to-market-and-onboarding.md) | First 10 customers, sales script, onboarding checklist, retention |
+
+## Licence
+
+Source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Personal, educational, research and non-profit use is free. **Any commercial use requires a paid licence or written permission from CraftLayer Studio.** See [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
+
+Part of the [CraftLayer Products](https://github.com/craftLayer-studio/craftlayer-products) portfolio.
