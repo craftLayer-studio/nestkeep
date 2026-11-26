@@ -50,6 +50,8 @@ Disqualify: under 15 beds (low ARPU), single-family rentals, hotels (route to St
 
 ### P0 — MVP sellable in 6–8 weeks
 
+> **Build status (2026-11-26):** all P0 rows are built in the MVP app (see README "Features: built vs planned"), with these gaps: Excel bulk import, UPI Autopay mandates (UPI intent links instead), ticket photos and ratings, and the pre-filled police PDF (status tracking only). From P1, meal opt-out (#10), notice and deposit settlement (#12) and visitor log (#13) are also built.
+
 | # | Feature | Detail | Metric | Core module |
 |---|---|---|---|---|
 | 1 | Property, room, bed setup | Sharing types, rent per bed, deposit, bulk import from Excel | Activation: beds loaded in 24 hours | Onboarding wizard |

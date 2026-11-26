@@ -2,6 +2,10 @@
 
 **Tagline:** Full beds, rent on time, zero chasing.
 
+**Live product URL:** <https://nestkeep.craftlayer.store> · Support: nestkeep@craftlayer.store · General: hello@craftlayer.store
+
+**Status:** MVP, demo data, simulated messaging and payments. Every name, phone number and UPI ID in the demo is fictional.
+
 NestKeep runs the daily business of PGs, hostels and co-living operators in India (20–500 beds). Rent is collected by UPI Autopay and payment links with automatic reminders and late fees. A QR code in every room and common area lets residents raise complaints and maintenance tickets, see the food menu and opt out of meals (so the kitchen cooks less and wastes less), and log visitors. Owners get bed-level vacancy, KYC and police-verification records, electricity sub-meter billing, notice-period and deposit tracking, and a lead page that fills empty beds.
 
 ## Who it is for
@@ -44,6 +48,61 @@ Annual billing: 2 months free. KYC verification and WhatsApp messages billed per
 - Organised co-living is about 0.3 million beds against 6.6 million beds of organised demand in 2025 (Colliers, via [Tribune India](https://www.tribuneindia.com/news/business/indias-co-living-market-inventory-set-at-1-million-beds-by-2030-colliers), accessed 2026-11-24). The gap is filled by owner-run PGs that run on WhatsApp and notebooks.
 - City crackdowns: a Bengaluru audit found 3,597 of 5,480 PGs operating without licences ([OneIndia](https://www.oneindia.com/bengaluru/bengaluru-pg-audit-finds-3-597-facilities-operating-without-licences-east-tops-list-8243241.html), accessed 2026-11-24), and Delhi has proposed PG licences with police verification ([The Hans India](https://www.thehansindia.com/news/cities/new-delhi/delhi-plans-pg-regulation-bill-with-licences-police-clearance-and-public-registry-1119952), accessed 2026-11-24). Records are becoming mandatory.
 - DPDP Rules 2025 (notified 14 November 2025) make a drawer full of Aadhaar photocopies a liability ([PIB](https://static.pib.gov.in/WriteReadData/specificdocs/documents/2025/nov/doc20251117695301.pdf), accessed 2026-11-24).
+
+## How to run
+
+Needs Node.js 20.9+ and pnpm 11 (`corepack enable`).
+
+```bash
+pnpm install
+cp .env.example .env        # set APP_URL to the port you use, and SESSION_SECRET
+pnpm dev                    # http://localhost:3000 (next dev --webpack)
+```
+
+- The database is PGlite, a file at `./.data/pglite`. It migrates and seeds the demo business on first start. Set `DATABASE_URL` to use a real Postgres instead.
+- `pnpm db:seed` deletes and re-creates the demo business. Owners can also reset it from **Settings**.
+- KYC files go to `./.data/uploads`, encrypted with AES-256-GCM (key from `KYC_KEY` or `SESSION_SECRET`).
+- QR codes and WhatsApp links use `APP_URL` (`https://nestkeep.craftlayer.store` in production, `http://localhost:31NN` in dev).
+- Checks: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`, then `pnpm exec astryx doctor --built .next`.
+- `pnpm db:generate` writes a new SQL migration after a schema change (`src/server/db/migrations`, committed).
+
+## Demo walkthrough
+
+| Step | Where | What happens |
+|---|---|---|
+| 1 | `/` | Landing page with "Try the demo" and links to a demo room QR, move-in form and gate QR |
+| 2 | `/login` | Owner `+91 99000 11111` (Ramesh Gowda) or warden `+91 99000 22222` (Lakshmi Nair). The OTP is shown on screen, labelled demo |
+| 3 | `/app` | Owner dashboard: occupancy, rent collected vs due, overdue, defaulters, open complaints and SLA breaches, notices, deposits held, police verification, WhatsApp stats. "Run today's jobs" sends due reminders and the owner digest |
+| 4 | `/app/beds` | Vacancy board per property and room: occupied, on notice, reserved, vacant, blocked. Assign an applicant to a vacant bed |
+| 5 | `/app/rent` | Monthly ledger: due dates, late fees (per-day after grace, capped), part payments, waive fee, UPI intent link, remind |
+| 6 | `/app/residents/<id>` | Details, KYC upload (masked ID, encrypted file), police verification status, notice, deposit settlement, ledger, consent history |
+| 7 | `/q/<token>` | Room or common-area QR (from `/app/qr`): raise a complaint, today's menu, visitor sign-in, get my resident link |
+| 8 | `/join/<token>` | Move-in form with house rules, privacy notice and two separate, unticked WhatsApp consents |
+| 9 | `/r/<token>` | Resident page (sent on WhatsApp): pay by UPI, skip meals before the cut-off, complaints, give notice, change consent |
+| 10 | `/app/tickets`, `/app/meals`, `/app/visitors` | Warden screens: complaint queue with status and assignee, kitchen headcount and menu, visitor log with check-out |
+| 11 | `/app/messages` | Simulated WhatsApp outbox; send an offer (only opted-in residents receive it; the rest show as skipped) |
+| 12 | `/app/qr`, `/app/settings` | Printable QR sheet; rent rules, UPI ID, properties, rooms, beds; demo reset |
+
+## Features: built vs planned
+
+| Feature | Plan | State |
+|---|---|---|
+| Property, room, bed setup | P0 | Built (forms; Excel import planned) |
+| Bed board | P0 | Built |
+| Rent ledger and invoices, partial payments, receipts | P0 | Built (receipts as simulated WhatsApp) |
+| UPI payment links | P0 | Built as UPI intent links to the owner's VPA. Autopay mandates planned (needs a gateway) |
+| Auto reminders (-3, 0, +3, +7 days) and late fees | P0 | Built, deduplicated per invoice and stage, owner can waive |
+| Room QR complaints with SLA and status | P0 | Built (photo upload and resident rating planned) |
+| Tenant onboarding, KYC vault, consent records | P0 | Built |
+| Police-verification packet | P0 | Status tracking built; pre-filled state PDF planned |
+| Owner dashboard and WhatsApp daily digest | P0 | Built |
+| Food menu and meal opt-out with kitchen headcount | P1 | Built |
+| Notice period and deposit settlement | P1 | Built |
+| Visitor log by QR | P1 | Built (host approval planned) |
+| Electricity sub-meter billing, vacancy lead page, rent agreement e-sign, referral rewards | P1 | Planned |
+| Multi-property roles, accounting export, expenses, DigiLocker | P2 | Planned |
+
+Integrations are adapters: WhatsApp (`src/server/adapters/messaging.ts`) writes to an `outbox` table; payments (`adapters/payments.ts`) build `upi://pay` links; documents (`adapters/storage.ts`) are local encrypted files. No real API keys and no third-party network calls.
 
 ## Built on the shared core
 

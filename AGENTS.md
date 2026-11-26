@@ -65,6 +65,40 @@ Read this before editing any NestKeep doc or building any NestKeep feature.
 - Reference core modules instead of re-specifying them.
 - Tie every new feature to one metric: acquisition, activation, retention, revenue or referral.
 
+## Code
+
+Next.js 16 (App Router, webpack) + React 19, TypeScript strict, Astryx design system (theme `butter`), Drizzle ORM on Postgres (PGlite file DB in dev, in-memory PGlite in tests), Vitest.
+
+### Structure
+
+| Path | What |
+|---|---|
+| `src/domain/` | Pure business rules, no React/Next/IO: money (paise), dates (IST), phone (E.164), rent and late fees, reminders, beds, tenancy and deposit, KYC masking, police status, tickets and SLA, meals and cut-offs, consent, dashboard sums. Unit tests next to each file |
+| `src/server/db/` | `schema.ts`, `client.ts` (PGlite or `pg` when `DATABASE_URL` is set), `migrations/` (drizzle-kit, committed), `seed.ts` (fictional demo business) |
+| `src/server/store/` | Data access and use cases. Every function takes `orgId` and filters by it |
+| `src/server/adapters/` | Messaging (simulated WhatsApp to `outbox`, consent enforced here), payments (UPI intent), document storage (AES-256-GCM files) |
+| `src/server/http.ts`, `session.ts`, `ratelimit.ts` | Input parsing, signed httpOnly session cookie and role checks, in-memory rate limiter for public endpoints |
+| `src/app/api/` | Thin route handlers: parse, validate, `requireStaff(roles)`, call the store, JSON |
+| `src/app/app/` | Staff and owner screens (server components load data, `src/components/*View.tsx` render with Astryx) |
+| `src/app/q`, `join`, `r` | Public pages: room/common QR, move-in form, resident page (private token link) |
+| `src/server/store.test.ts` | Integration tests against in-memory PGlite |
+
+### Commands
+
+`pnpm dev` · `pnpm build` · `pnpm typecheck` · `pnpm lint` · `pnpm test` · `pnpm db:generate` · `pnpm db:seed` · `pnpm exec astryx doctor --built .next`
+
+### Rules
+
+- Money is integer paise; times are UTC `timestamptz`, calendar dates are IST `YYYY-MM-DD`. Display in Asia/Kolkata.
+- Never trust client totals: balances, late fees and payment limits are computed on the server (`invoiceView`).
+- Every business row has `org_id`; every query filters by it. Residents are keyed by E.164 phone per org.
+- Consent: two separate, unticked opt-ins (service, marketing), each change recorded in `consent_records`. Only the messaging adapter sends, and it checks consent.
+- Public QR tokens and resident links are 128-bit random tokens; public endpoints are rate-limited.
+- Roles (`owner`, `warden`) are checked on the server in every staff route. Warden: beds (read), residents, KYC upload, police status, tickets, meals, visitors. Owner: everything.
+- KYC: store masked ID numbers only; files encrypted at rest; retention date set, shortened at exit.
+- UI: start pages from Astryx templates and components; no raw `div`/`span` layout, no hex or px, no Tailwind. Brand colours via the theme only.
+- Commits: conventional (`feat:`, `fix:`, `docs:`, `test:`, `chore:`). No AI co-author trailers or "Generated with" lines.
+
 <!-- ASTRYX:START -->
 Astryx v0.7.17 · 174 components
 CLI: run every command as `pnpm exec astryx <cmd>` (shown below as `astryx ...`).
@@ -97,3 +131,13 @@ RULES:
   upgrade --from <old version> --apply   run after a dependency bump
 To remove this block, run `astryx init --remove-agents`, which removes it from the agent files at the project root and in the folder you run it in; from any other file it leaves, delete everything from ASTRYX:START to ASTRYX:END.
 <!-- ASTRYX:END -->
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
