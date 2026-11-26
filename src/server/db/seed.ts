@@ -32,7 +32,7 @@ export const DEMO = {
 const MENU: Record<string, [string, string, string]> = {
   0: ["Idli, sambar, coconut chutney, filter coffee", "Rice, dal tadka, beans palya, curd, papad", "Chapati, paneer butter masala, jeera rice, salad"],
   1: ["Poha, banana, masala chai", "Rice, sambar, cabbage poriyal, rasam, curd", "Chapati, egg curry / aloo gobi, dal, rice"],
-  2: ["Masala dosa, chutney, coffee", "Veg pulao, raita, dal fry, pickle", "Phulka, rajma, rice, gulab jamun (Sunday special)"],
+  2: ["Masala dosa, chutney, coffee", "Veg pulao, raita, dal fry, pickle", "Phulka, rajma, rice, gulab jamun"],
 };
 
 type Seeded = { orgId: string };

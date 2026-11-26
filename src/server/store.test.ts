@@ -9,7 +9,7 @@ import { createMemoryDb, type Db } from "./db/client";
 import { orgs, outbox, qrCodes, residents, staffUsers } from "./db/schema";
 import { DEMO, seedDemo } from "./db/seed";
 import { requestOtp, signSession, verifyOtp, verifySession } from "./store/auth";
-import { ownerDashboard } from "./store/dashboard";
+import { ownerDashboard, sendOwnerDigest } from "./store/dashboard";
 import { addBed, addProperty, addRoom, bedBoard, boardSummary } from "./store/inventory";
 import { kitchenCounts, setOptOut } from "./store/meals";
 import { listOutbox, sendOffer } from "./store/outbox";
@@ -222,6 +222,14 @@ describe("dashboard, portal and multi-tenancy", () => {
     expect(d.openTickets).toBe(3);
     expect(d.notices.length).toBe(2);
     expect(d.applicants).toBe(2);
+  });
+
+  it("sends the owner a daily digest once a day", async () => {
+    const { body } = await sendOwnerDigest(db, orgId, TODAY, NOW);
+    expect(body).toContain("Rent Nov 2026");
+    await sendOwnerDigest(db, orgId, TODAY, NOW);
+    const digests = (await listOutbox(db, orgId)).filter((m) => m.m.template === "owner_digest");
+    expect(digests).toHaveLength(1);
   });
 
   it("shows a resident only their own data", async () => {

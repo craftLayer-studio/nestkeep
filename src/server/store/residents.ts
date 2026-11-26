@@ -16,7 +16,7 @@ import {
 } from "@/domain";
 import { documentStore } from "../adapters/storage";
 import type { Db } from "../db/client";
-import { consentRecords, properties, residentDocuments, residents } from "../db/schema";
+import { consentRecords, orgs, properties, residentDocuments, residents } from "../db/schema";
 import { badRequest, notFound, StoreError } from "../errors";
 import { newId, newToken } from "../ids";
 import { resolveQr } from "./inventory";
@@ -95,7 +95,10 @@ export async function submitOnboarding(db: Db, qrToken: string, input: Onboardin
     template: "welcome",
     body: `Welcome to ${hit.property.name}, ${resident.name.split(" ")[0]}! Your move-in form is received. Your resident page (rent, meals, complaints): ${portalUrl(resident)}`,
   });
-  return { id: resident.id, portalToken: resident.portalToken, propertyName: hit.property.name };
+  // The private link goes out on WhatsApp. Only the demo shows it on screen, so nobody can
+  // re-submit someone else's number to read their page.
+  const [org] = await db.select({ isDemo: orgs.isDemo }).from(orgs).where(eq(orgs.id, orgId));
+  return { id: resident.id, propertyName: hit.property.name, demoPortalToken: org?.isDemo ? resident.portalToken : null };
 }
 
 export async function listResidents(db: Db, orgId: string) {

@@ -1,7 +1,8 @@
 import { and, count, eq, inArray, ne } from "drizzle-orm";
-import { addDays, monthOf, slaBreached, summarizeCollection, type IsoDate, type TicketCategory } from "@/domain";
+import { addDays, formatDate, formatINR, formatMonth, monthOf, slaBreached, summarizeCollection, type IsoDate, type TicketCategory } from "@/domain";
+import { messenger } from "../adapters/messaging";
 import type { Db } from "../db/client";
-import { residents, tenancies, tickets } from "../db/schema";
+import { residents, staffUsers, tenancies, tickets } from "../db/schema";
 import { bedBoard, boardSummary } from "./inventory";
 import { outboxStats } from "./outbox";
 import { ensureInvoices, monthLedger, openBalances } from "./rent";
@@ -55,4 +56,32 @@ export async function ownerDashboard(db: Db, orgId: string, today: IsoDate, now 
     police: { verified, total: activeResidents.length },
     messages,
   };
+}
+
+/** WhatsApp daily digest to the owner (simulated): rent, overdue, complaints, notices, vacancies. */
+export async function sendOwnerDigest(db: Db, orgId: string, today: IsoDate, now = Date.now()) {
+  const d = await ownerDashboard(db, orgId, today, now);
+  const owners = await db.select().from(staffUsers).where(and(eq(staffUsers.orgId, orgId), eq(staffUsers.role, "owner")));
+  const body = [
+    `NestKeep daily digest, ${formatDate(today)}`,
+    `Beds: ${d.occupancy.occupancyPct}% full, ${d.occupancy.counts.vacant} vacant, ${d.notices.length} leaving in 30 days`,
+    `Rent ${formatMonth(d.month)}: ${formatINR(d.collection.collected)} of ${formatINR(d.collection.billed)} collected; ${formatINR(d.totalOverdue)} overdue from ${d.defaulters.length} residents`,
+    `Complaints: ${d.openTickets} open${d.breachedTickets ? `, ${d.breachedTickets} past SLA` : ""}`,
+    d.applicants ? `${d.applicants} new applicants waiting for a bed` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  for (const o of owners) {
+    await messenger().send(db, {
+      orgId,
+      toPhone: o.phone,
+      kind: "service",
+      template: "owner_digest",
+      body,
+      dedupeKey: `digest:${o.id}:${today}`,
+      // Staff messages about their own business are operational, not resident marketing.
+      consent: { service: true, marketing: false },
+    });
+  }
+  return { body };
 }

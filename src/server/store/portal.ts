@@ -1,4 +1,6 @@
+import { and, eq } from "drizzle-orm";
 import { istDate, planningDays } from "@/domain";
+import { qrCodes } from "../db/schema";
 import type { Db } from "../db/client";
 import { getProperty } from "./inventory";
 import { menusFor, residentOptOuts } from "./meals";
@@ -26,6 +28,9 @@ export async function portalFor(db: Db, r: Resident, now = Date.now()) {
   const menus = await menusFor(db, r.orgId, r.propertyId, days);
   const optOuts = await residentOptOuts(db, r.id, days);
   const tickets = await residentTickets(db, r.orgId, r.id);
+  const [roomQr] = bed
+    ? await db.select({ token: qrCodes.token }).from(qrCodes).where(and(eq(qrCodes.orgId, r.orgId), eq(qrCodes.roomId, bed.room.id)))
+    : [];
   return {
     today,
     org: { name: org.name, isDemo: org.isDemo, dueDay: org.dueDay },
@@ -38,5 +43,6 @@ export async function portalFor(db: Db, r: Resident, now = Date.now()) {
     menus,
     optOuts: optOuts.map((o) => `${o.date}:${o.meal}`),
     tickets,
+    roomQrToken: roomQr?.token ?? null,
   };
 }
