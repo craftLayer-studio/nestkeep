@@ -17,7 +17,7 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "REPLACE_WITH_HYPERDRIVE_ID",
+      "id": "556171997d8c49548d9c120598af7014",
       "localConnectionString": "postgres://postgres:postgres@localhost:5432/nestkeep"
     }
   ],
