@@ -1,0 +1,44 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nestkeep",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "binding": "ASSETS",
+    "directory": ".open-next/assets"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "nestkeep"
+    }
+  ],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "REPLACE_WITH_HYPERDRIVE_ID",
+      "localConnectionString": "postgres://postgres:postgres@localhost:5432/nestkeep"
+    }
+  ],
+  // AES-256-GCM encrypted KYC files, under the key prefix nestkeep/. Never public.
+  "r2_buckets": [
+    {
+      "binding": "UPLOADS",
+      "bucket_name": "craftlayer-uploads"
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "nestkeep.craftlayer.store",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "APP_URL": "https://nestkeep.craftlayer.store"
+  },
+  // Secrets (set with `wrangler secret put`): SESSION_SECRET, KYC_KEY (optional, recommended).
+  "observability": {
+    "enabled": true
+  }
+}

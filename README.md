@@ -60,11 +60,38 @@ pnpm dev                    # http://localhost:3000 (next dev --webpack)
 ```
 
 - The database is PGlite, a file at `./.data/pglite`. It migrates and seeds the demo business on first start. Set `DATABASE_URL` to use a real Postgres instead.
-- `pnpm db:seed` deletes and re-creates the demo business. Owners can also reset it from **Settings**.
+- `pnpm db:seed` seeds the demo business if it is missing (safe to run twice); `pnpm db:seed -- --reset` deletes and re-creates it. Owners can also reset it from **Settings**.
+- `pnpm db:migrate` applies the committed SQL migrations to `DATABASE_URL`.
 - KYC files go to `./.data/uploads`, encrypted with AES-256-GCM (key from `KYC_KEY` or `SESSION_SECRET`).
 - QR codes and WhatsApp links use `APP_URL` (`https://nestkeep.craftlayer.store` in production, `http://localhost:31NN` in dev).
 - Checks: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`, then `pnpm exec astryx doctor --built .next`.
 - `pnpm db:generate` writes a new SQL migration after a schema change (`src/server/db/migrations`, committed).
+
+## Deploy (Cloudflare Workers)
+
+Production runs on Cloudflare Workers via [OpenNext](https://opennext.js.org/cloudflare) at `https://nestkeep.craftlayer.store`. Config: [`wrangler.jsonc`](wrangler.jsonc), [`open-next.config.ts`](open-next.config.ts).
+
+```bash
+DATABASE_URL=postgres://... pnpm db:migrate   # apply committed migrations (Neon)
+DATABASE_URL=postgres://... pnpm db:seed      # seed the demo business, idempotent
+pnpm cf:build                                 # OpenNext build into .open-next/
+pnpm cf:preview                               # build and run locally in workerd
+pnpm cf:deploy                                # build and deploy
+pnpm cf-typegen                               # regenerate cloudflare-env.d.ts
+```
+
+| Kind | Name | Purpose |
+|---|---|---|
+| Binding | `HYPERDRIVE` | Postgres (Neon) via Hyperdrive. A `pg` pool is created per request. Replace `REPLACE_WITH_HYPERDRIVE_ID` in `wrangler.jsonc` |
+| Binding | `UPLOADS` | R2 bucket `craftlayer-uploads`. KYC files, AES-256-GCM encrypted, keys under `nestkeep/`. Served only through staff-authorised routes |
+| Binding | `ASSETS` | Static assets from `.open-next/assets` |
+| Binding | `WORKER_SELF_REFERENCE` | Service binding to itself (OpenNext) |
+| Var | `APP_URL` | `https://nestkeep.craftlayer.store`, used in QR codes and WhatsApp links |
+| Var (optional) | `DEMO_MODE` | `1` shows OTPs on screen (demo only) |
+| Secret | `SESSION_SECRET` | Required, 16+ characters. Signs session cookies; KYC key fallback |
+| Secret | `KYC_KEY` | Recommended. Key source for KYC file encryption. Must never change once files exist |
+
+On Workers the app does not migrate or seed at runtime, writes nothing to the filesystem, and never loads PGlite (the Cloudflare build aliases it away). Rate limits are in memory per isolate.
 
 ## Demo walkthrough
 
@@ -102,7 +129,7 @@ pnpm dev                    # http://localhost:3000 (next dev --webpack)
 | Electricity sub-meter billing, vacancy lead page, rent agreement e-sign, referral rewards | P1 | Planned |
 | Multi-property roles, accounting export, expenses, DigiLocker | P2 | Planned |
 
-Integrations are adapters: WhatsApp (`src/server/adapters/messaging.ts`) writes to an `outbox` table; payments (`adapters/payments.ts`) build `upi://pay` links; documents (`adapters/storage.ts`) are local encrypted files. No real API keys and no third-party network calls.
+Integrations are adapters: WhatsApp (`src/server/adapters/messaging.ts`) writes to an `outbox` table; payments (`adapters/payments.ts`) build `upi://pay` links; documents (`adapters/storage.ts`) are AES-256-GCM encrypted files on local disk, or in R2 on Cloudflare Workers. No real API keys and no third-party network calls.
 
 ## Built on the shared core
 
