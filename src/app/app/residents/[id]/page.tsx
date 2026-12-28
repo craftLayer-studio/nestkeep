@@ -7,6 +7,7 @@ import { getDb } from "@/server/db/client";
 import { StoreError } from "@/server/errors";
 import { pageStaff } from "@/server/session";
 import { getProperty } from "@/server/store/inventory";
+import { getOrg } from "@/server/store/org";
 import { residentInvoices } from "@/server/store/rent";
 import { getResident, listConsents, listDocuments } from "@/server/store/residents";
 import { currentTenancy, tenancyBed } from "@/server/store/tenancy";
@@ -23,6 +24,7 @@ export default async function ResidentPage({ params }: { params: Promise<{ id: s
     if (e instanceof StoreError) notFound();
     throw e;
   });
+  const org = await getOrg(db, staff.orgId);
   const property = await getProperty(db, staff.orgId, r.propertyId);
   const tenancy = await currentTenancy(db, staff.orgId, r.id);
   const bed = tenancy ? await tenancyBed(db, staff.orgId, tenancy.bedId) : null;
@@ -40,6 +42,7 @@ export default async function ResidentPage({ params }: { params: Promise<{ id: s
       docs={docs.map((d) => ({ id: d.id, docType: d.docType, maskedNumber: d.maskedNumber, hasFile: Boolean(d.fileRef), mime: d.mime, retentionUntil: d.retentionUntil, createdAt: d.createdAt }))}
       consents={consents}
       isOwner={staff.role === "owner"}
+      isDemo={org.isDemo}
     />
   );
 }

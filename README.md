@@ -96,7 +96,7 @@ pnpm cf-typegen                               # regenerate cloudflare-env.d.ts
 | Binding | `ASSETS` | Static assets from `.open-next/assets` |
 | Binding | `WORKER_SELF_REFERENCE` | Service binding to itself (OpenNext) |
 | Var | `APP_URL` | `https://nestkeep.craftlayer.store`, used in QR codes and WhatsApp links |
-| Var (optional) | `DEMO_MODE` | `1` shows OTPs on screen, for staff of the demo business only |
+| Var | `DEMO_MODE` | `1` shows OTPs on screen, for staff of the demo business only. Without it nobody can sign in to the live demo |
 | Secret | `SESSION_SECRET` | Required, 16+ characters. Signs session cookies; KYC key fallback |
 | Secret | `KYC_KEY` | Recommended. Key source for KYC file encryption. Must never change once files exist |
 

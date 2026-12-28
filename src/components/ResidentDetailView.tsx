@@ -59,6 +59,7 @@ export function ResidentDetailView(props: {
   docs: Doc[];
   consents: Consent[];
   isOwner: boolean;
+  isDemo: boolean;
 }) {
   const { resident: r, tenancy: t, isOwner } = props;
   const act = useAction();
@@ -220,6 +221,7 @@ export function ResidentDetailView(props: {
         <Card variant="muted">
           <VStack gap={3}>
             <Heading level={3}>Add a document</Heading>
+            {props.isDemo ? <Banner status="warning" title="This is a demo: do not upload a real ID" description="Every visitor can sign in here and open the files. Use any sample picture." collapsible={false} /> : null}
             <Grid columns={{ minWidth: 220, max: 3, repeat: "fit" }} gap={3}>
               <Selector
                 label="Type"

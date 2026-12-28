@@ -35,7 +35,9 @@
     }
   ],
   "vars": {
-    "APP_URL": "https://nestkeep.craftlayer.store"
+    "APP_URL": "https://nestkeep.craftlayer.store",
+    // Shows sign-in codes on screen, only for staff of the demo business. Without it nobody can open the demo.
+    "DEMO_MODE": "1"
   },
   // Secrets (set with `wrangler secret put`): SESSION_SECRET, KYC_KEY (optional, recommended).
   "observability": {
