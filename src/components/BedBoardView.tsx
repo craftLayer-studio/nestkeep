@@ -15,10 +15,11 @@ import { List, ListItem } from "@astryxdesign/core/List";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { formatDate, formatINR, formatPhone, type BedStatus, type OccupancySummary } from "@/domain";
+import { depositDue, formatDate, formatINR, formatPhone, type BedStatus, type OccupancySummary } from "@/domain";
 import type { BoardBed, BoardProperty } from "@/server/store/inventory";
-import { useAction } from "@/lib/client";
+import { parseRupees, useAction } from "@/lib/client";
 import { asDateValue, BedBadge, PageHeader } from "./ui";
 
 type Applicant = { id: string; name: string; propertyId: string; phone: string };
@@ -29,6 +30,8 @@ export function BedBoardView({ board, summary, applicants, today, canEdit }: { b
   const [assign, setAssign] = useState<{ bed: BoardBed; room: string; propertyId: string } | null>(null);
   const [residentId, setResidentId] = useState<string | undefined>(undefined);
   const [startDate, setStartDate] = useState<string | undefined>(today);
+  const [deposit, setDeposit] = useState("0");
+  const depositReceived = parseRupees(deposit);
 
   const options = assign ? applicants.filter((a) => a.propertyId === assign.propertyId) : [];
 
@@ -98,6 +101,7 @@ export function BedBoardView({ board, summary, applicants, today, canEdit }: { b
                                         setAssign({ bed: b, room: r.number, propertyId: p.id });
                                         setResidentId(undefined);
                                         setStartDate(today);
+                                        setDeposit("0");
                                       }}
                                     />
                                   ) : null}
@@ -143,13 +147,24 @@ export function BedBoardView({ board, summary, applicants, today, canEdit }: { b
               <Text>No applicants for this property yet. Share the join QR from the QR sheet.</Text>
             )}
             <DateInput label="Move-in date" value={asDateValue(startDate)} onChange={setStartDate} />
+            <TextInput
+              label="Deposit received now (₹)"
+              inputMode="decimal"
+              value={deposit}
+              onChange={setDeposit}
+              description={
+                Number.isNaN(depositReceived)
+                  ? "Enter an amount in rupees, or 0"
+                  : `Only money you already have. ${formatINR(depositDue(assign.bed.deposit, Math.round(depositReceived * 100)))} will show as due.`
+              }
+            />
             <HStack gap={2}>
               <Button
                 label="Confirm move-in"
                 variant="primary"
-                isDisabled={!residentId || !startDate}
+                isDisabled={!residentId || !startDate || Number.isNaN(depositReceived)}
                 clickAction={async () => {
-                  const ok = await act("/api/staff/residents", { action: "move-in", residentId, bedId: assign.bed.id, startDate }, "Moved in. Confirmation sent on WhatsApp (simulated).");
+                  const ok = await act("/api/staff/residents", { action: "move-in", residentId, bedId: assign.bed.id, startDate, depositReceived }, "Moved in. WhatsApp confirmation prepared (simulated, not sent).");
                   if (ok) setAssign(null);
                 }}
               />

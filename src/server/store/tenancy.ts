@@ -1,9 +1,23 @@
 import { and, desc, eq, ne } from "drizzle-orm";
-import { addDays, expectedExitDate, formatDate, formatINR, isIsoDate, settleDeposit, type Deduction, type IsoDate } from "@/domain";
+import {
+  addDays,
+  checkDepositReceived,
+  depositDue,
+  expectedExitDate,
+  formatDate,
+  formatINR,
+  isIsoDate,
+  KYC_RETENTION_DAYS,
+  settleDeposit,
+  type Deduction,
+  type IsoDate,
+  type Paise,
+} from "@/domain";
 import type { Db } from "../db/client";
 import { beds, payments, residentDocuments, residents, rooms, tenancies } from "../db/schema";
 import { badRequest, notFound, StoreError } from "../errors";
 import { newId } from "../ids";
+import { lockTenancy } from "./locks";
 import { getOrg } from "./org";
 import { notifyResident } from "./notify";
 import { ensureInvoices, tenancyLedger } from "./rent";
@@ -31,7 +45,13 @@ export async function tenancyBed(db: Db, orgId: string, bedId: string) {
   return row;
 }
 
-/** Assign an applicant to a vacant bed. Rent and deposit default to the bed's price. */
+const depositLine = (agreed: Paise, received: Paise) =>
+  `Deposit ${formatINR(agreed)} agreed, ${formatINR(received)} received${depositDue(agreed, received) ? `, ${formatINR(depositDue(agreed, received))} due` : ""}.`;
+
+/**
+ * Assign an applicant to a vacant bed. Rent and deposit default to the bed's price. The deposit received
+ * is only what staff say came in, and zero when they say nothing.
+ */
 export async function moveIn(
   db: Db,
   orgId: string,
@@ -39,22 +59,28 @@ export async function moveIn(
   today: IsoDate,
 ) {
   const org = await getOrg(db, orgId);
-  const resident = await getResident(db, orgId, input.residentId);
-  if (resident.status === "active") throw badRequest("This resident already has a bed");
   if (!isIsoDate(input.startDate)) throw badRequest("Start date is invalid");
   if (input.startDate < addDays(today, -31)) throw badRequest("Start date is too far in the past");
-  const { bed, room } = await tenancyBed(db, orgId, input.bedId);
-  if (bed.blocked) throw badRequest("This bed is blocked");
-  if (room.propertyId !== resident.propertyId) throw badRequest("Pick a bed in the property the resident applied to");
-  const rent = input.rent ?? bed.rent;
-  const deposit = input.deposit ?? bed.deposit;
-  if (!Number.isInteger(rent) || rent <= 0) throw badRequest("Rent must be more than zero");
-  if (!Number.isInteger(deposit) || deposit < 0) throw badRequest("Deposit cannot be negative");
 
-  const t = await db.transaction(async (tx) => {
+  const { t, resident, room, bed } = await db.transaction(async (tx) => {
+    // Hold the bed and the person, then check: two taps must not fill a bed twice or give one person two beds.
+    await tx.select({ id: beds.id }).from(beds).where(and(eq(beds.orgId, orgId), eq(beds.id, input.bedId))).for("update");
+    await tx.select({ id: residents.id }).from(residents).where(and(eq(residents.orgId, orgId), eq(residents.id, input.residentId))).for("update");
+    const resident = await getResident(tx, orgId, input.residentId);
+    if (resident.status === "active") throw badRequest("This resident already has a bed");
+    const { bed, room } = await tenancyBed(tx, orgId, input.bedId);
+    if (bed.blocked) throw badRequest("This bed is blocked");
+    if (room.propertyId !== resident.propertyId) throw badRequest("Pick a bed in the property the resident applied to");
+    const rent = input.rent ?? bed.rent;
+    const deposit = input.deposit ?? bed.deposit;
+    const depositPaid = input.depositPaid ?? 0;
+    if (!Number.isInteger(rent) || rent <= 0) throw badRequest("Rent must be more than zero");
+    if (!Number.isInteger(deposit) || deposit < 0) throw badRequest("Deposit cannot be negative");
+    const depositError = checkDepositReceived(depositPaid, deposit);
+    if (depositError) throw badRequest(depositError);
     const live = await tx.select({ id: tenancies.id }).from(tenancies).where(and(eq(tenancies.bedId, bed.id), ne(tenancies.status, "ended")));
     if (live.length) throw new StoreError(409, "This bed is already taken or reserved");
-    const [created] = await tx
+    const [t] = await tx
       .insert(tenancies)
       .values({
         id: newId(),
@@ -64,19 +90,19 @@ export async function moveIn(
         startDate: input.startDate,
         rent,
         deposit,
-        depositPaid: input.depositPaid ?? deposit,
+        depositPaid,
         noticeDays: org.noticeDays,
         status: "active",
       })
       .returning();
     await tx.update(residents).set({ status: "active" }).where(eq(residents.id, resident.id));
-    return created;
+    return { t, resident, room, bed };
   });
   if (input.startDate.slice(0, 7) <= today.slice(0, 7)) await ensureInvoices(db, orgId, today.slice(0, 7));
   await notifyResident(db, { ...resident, status: "active" }, {
     kind: "service",
     template: "move_in",
-    body: `Your bed ${room.number}-${bed.label} is confirmed from ${formatDate(input.startDate)}. Rent ${formatINR(rent)} per month, due on day ${org.dueDay}. Deposit ${formatINR(deposit)}.`,
+    body: `Your bed ${room.number}-${bed.label} is confirmed from ${formatDate(input.startDate)}. Rent ${formatINR(t.rent)} per month, due on day ${org.dueDay}. ${depositLine(t.deposit, t.depositPaid)}`,
   });
   return t;
 }
@@ -87,13 +113,39 @@ async function getTenancy(db: Db, orgId: string, tenancyId: string): Promise<Ten
   return t;
 }
 
+/**
+ * Correct or add to the deposit received so far. The schema keeps one running total, not each receipt, so the
+ * prepared message is the only dated trace. `expected` is the total the owner saw: a second tap finds it changed.
+ */
+export async function setDepositReceived(db: Db, orgId: string, tenancyId: string, input: { received: Paise; expected: Paise }) {
+  const updated = await db.transaction(async (tx) => {
+    const t = await lockTenancy(tx, orgId, tenancyId);
+    if (t.status === "ended") throw badRequest("This stay has ended and its deposit is settled");
+    if (t.depositPaid !== input.expected) throw new StoreError(409, "The deposit record changed since you opened this. Reload the page and check it.");
+    const err = checkDepositReceived(input.received, t.deposit);
+    if (err) throw badRequest(err);
+    const [u] = await tx.update(tenancies).set({ depositPaid: input.received }).where(eq(tenancies.id, t.id)).returning();
+    return u;
+  });
+  const resident = await getResident(db, orgId, updated.residentId);
+  await notifyResident(db, resident, {
+    kind: "service",
+    template: "deposit_update",
+    body: `Deposit record updated. ${depositLine(updated.deposit, updated.depositPaid)}`,
+  });
+  return updated;
+}
+
 /** Resident (or owner) gives notice. Expected exit = notice date + notice period. */
 export async function giveNotice(db: Db, orgId: string, tenancyId: string, today: IsoDate) {
-  const t = await getTenancy(db, orgId, tenancyId);
-  if (t.status !== "active") throw badRequest(t.status === "notice" ? "Notice already given" : "This stay has ended");
-  const expectedExit = expectedExitDate(today, t.noticeDays);
-  const [updated] = await db.update(tenancies).set({ status: "notice", noticeGivenOn: today, expectedExit }).where(eq(tenancies.id, t.id)).returning();
-  const resident = await getResident(db, orgId, t.residentId);
+  const { expectedExit, updated } = await db.transaction(async (tx) => {
+    const t = await lockTenancy(tx, orgId, tenancyId);
+    if (t.status !== "active") throw badRequest(t.status === "notice" ? "Notice already given" : "This stay has ended");
+    const expectedExit = expectedExitDate(today, t.noticeDays);
+    const [updated] = await tx.update(tenancies).set({ status: "notice", noticeGivenOn: today, expectedExit }).where(eq(tenancies.id, t.id)).returning();
+    return { expectedExit, updated };
+  });
+  const resident = await getResident(db, orgId, updated.residentId);
   await notifyResident(db, resident, {
     kind: "service",
     template: "notice_ack",
@@ -103,10 +155,12 @@ export async function giveNotice(db: Db, orgId: string, tenancyId: string, today
 }
 
 export async function withdrawNotice(db: Db, orgId: string, tenancyId: string) {
-  const t = await getTenancy(db, orgId, tenancyId);
-  if (t.status !== "notice") throw badRequest("No notice to withdraw");
-  const [updated] = await db.update(tenancies).set({ status: "active", noticeGivenOn: null, expectedExit: null }).where(eq(tenancies.id, t.id)).returning();
-  return updated;
+  return db.transaction(async (tx) => {
+    const t = await lockTenancy(tx, orgId, tenancyId);
+    if (t.status !== "notice") throw badRequest("No notice to withdraw");
+    const [updated] = await tx.update(tenancies).set({ status: "active", noticeGivenOn: null, expectedExit: null }).where(eq(tenancies.id, t.id)).returning();
+    return updated;
+  });
 }
 
 export async function settlementPreview(db: Db, orgId: string, tenancyId: string, deductions: Deduction[], today: IsoDate) {
@@ -118,12 +172,12 @@ export async function settlementPreview(db: Db, orgId: string, tenancyId: string
 
 /** Exit: settle the deposit against unpaid dues and deductions, free the bed, shorten KYC retention. */
 export async function settleAndExit(db: Db, orgId: string, tenancyId: string, input: { deductions: Deduction[]; note?: string }, today: IsoDate, now = Date.now()) {
-  const t = await getTenancy(db, orgId, tenancyId);
-  if (t.status === "ended") throw badRequest("Already settled");
   for (const d of input.deductions) if (!Number.isInteger(d.amount) || d.amount < 0) throw badRequest("Deductions must be positive amounts");
-  const ledger = await tenancyLedger(db, orgId, t.id, today);
-  const s = await settlementPreview(db, orgId, tenancyId, input.deductions, today);
-  const updated = await db.transaction(async (tx) => {
+  const { updated, s } = await db.transaction(async (tx) => {
+    const t = await lockTenancy(tx, orgId, tenancyId);
+    if (t.status === "ended") throw badRequest("Already settled");
+    const ledger = await tenancyLedger(tx, orgId, t.id, today);
+    const s = await settlementPreview(tx, orgId, tenancyId, input.deductions, today);
     const [u] = await tx
       .update(tenancies)
       .set({
@@ -147,11 +201,11 @@ export async function settleAndExit(db: Db, orgId: string, tenancyId: string, in
       await tx.insert(payments).values({ id: newId(), orgId, invoiceId: row.invoice.id, amount: take, mode: "deposit", reference: "Adjusted from deposit", paidOn: today, recordedBy: "settlement" });
     }
     await tx.update(residents).set({ status: "exited" }).where(eq(residents.id, t.residentId));
-    // DPDP storage limitation: keep KYC 180 days after exit (police/legal), then delete.
-    await tx.update(residentDocuments).set({ retentionUntil: addDays(today, 180) }).where(eq(residentDocuments.residentId, t.residentId));
-    return u;
+    // DPDP storage limitation: keep KYC 180 days after exit (police/legal), then deleteExpiredKycFiles removes it.
+    await tx.update(residentDocuments).set({ retentionUntil: addDays(today, KYC_RETENTION_DAYS) }).where(eq(residentDocuments.residentId, t.residentId));
+    return { updated: u, s };
   });
-  const resident = await getResident(db, orgId, t.residentId);
+  const resident = await getResident(db, orgId, updated.residentId);
   await notifyResident(db, resident, {
     kind: "service",
     template: "deposit_settlement",

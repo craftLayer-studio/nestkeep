@@ -17,6 +17,7 @@ import {
   CATEGORY_LABELS,
   CONSENT_TEXT,
   cutoffLabel,
+  depositDue,
   formatDate,
   formatINR,
   formatMonth,
@@ -150,15 +151,19 @@ export function ResidentPortalView(p: Props) {
 
       {p.tenancy && p.tenancy.status !== "ended" ? (
         <VStack gap={3}>
-          <Heading level={2}>Moving out</Heading>
+          <Heading level={2}>Deposit and moving out</Heading>
+          <Text>
+            Deposit received: {formatINR(p.tenancy.depositPaid)} of {formatINR(p.tenancy.deposit)}.
+            {depositDue(p.tenancy.deposit, p.tenancy.depositPaid) ? ` ${formatINR(depositDue(p.tenancy.deposit, p.tenancy.depositPaid))} is due.` : ""} Tell the owner if this is wrong.
+          </Text>
           {p.tenancy.status === "notice" && p.tenancy.expectedExit ? (
-            <Banner status="info" title={`Notice given. Expected move-out ${formatDate(p.tenancy.expectedExit)}.`} description={`Deposit ${formatINR(p.tenancy.depositPaid)} is settled at exit, after any dues and damages.`} />
+            <Banner status="info" title={`Notice given. Expected move-out ${formatDate(p.tenancy.expectedExit)}.`} description="The deposit received is settled at exit, after any dues and damages." />
           ) : confirmNotice ? (
             <Card variant="muted">
               <VStack gap={2}>
                 <Text>Your notice period is {p.tenancy.noticeDays} days from today. Rent is due until you leave. Continue?</Text>
                 <HStack gap={2}>
-                  <Button label="Yes, give notice" variant="destructive" clickAction={async () => void (await act(url, { action: "notice" }, "Notice given. The owner has been told."))} />
+                  <Button label="Yes, give notice" variant="destructive" clickAction={async () => void (await act(url, { action: "notice" }, "Notice recorded. The owner sees it in NestKeep."))} />
                   <Button label="Cancel" variant="ghost" onClick={() => setConfirmNotice(false)} />
                 </HStack>
               </VStack>

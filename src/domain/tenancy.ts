@@ -10,6 +10,18 @@ export function daysUntil(today: IsoDate, date: IsoDate): number {
   return daysBetween(today, date);
 }
 
+/** Why an amount cannot be recorded as deposit received, or null when it can. */
+export function checkDepositReceived(received: Paise, agreed: Paise): string | null {
+  if (!Number.isInteger(received) || received < 0) return "Deposit received cannot be negative";
+  if (received > agreed) return "Deposit received cannot be more than the deposit agreed";
+  return null;
+}
+
+/** The part of the agreed deposit that has not come in yet. */
+export function depositDue(agreed: Paise, received: Paise): Paise {
+  return Math.max(0, agreed - received);
+}
+
 export interface Deduction {
   label: string;
   amount: Paise;

@@ -3,12 +3,12 @@ import { getDb } from "@/server/db/client";
 import { BadRequest, date, handle, oneOf, optStr, paise, readBody, str } from "@/server/http";
 import { requireStaff } from "@/server/session";
 import { setPoliceStatus } from "@/server/store/residents";
-import { giveNotice, moveIn, settleAndExit, withdrawNotice } from "@/server/store/tenancy";
+import { giveNotice, moveIn, setDepositReceived, settleAndExit, withdrawNotice } from "@/server/store/tenancy";
 
 export async function POST(request: Request) {
   return handle(async () => {
     const body = await readBody(request);
-    const action = oneOf(body, "action", ["move-in", "police", "notice", "withdraw-notice", "settle"] as const);
+    const action = oneOf(body, "action", ["move-in", "police", "deposit", "notice", "withdraw-notice", "settle"] as const);
     const staff = await requireStaff(action === "police" ? ["owner", "warden"] : ["owner"]);
     const db = await getDb();
     const today = istDate(Date.now());
@@ -23,11 +23,14 @@ export async function POST(request: Request) {
             startDate: date(body, "startDate"),
             rent: body.rent === undefined ? undefined : paise(body, "rent"),
             deposit: body.deposit === undefined ? undefined : paise(body, "deposit"),
+            depositPaid: body.depositReceived === undefined ? undefined : paise(body, "depositReceived"),
           },
           today,
         );
       case "police":
         return setPoliceStatus(db, staff.orgId, str(body, "residentId", 64), oneOf(body, "status", POLICE_STATUSES), optStr(body, "reference", 60));
+      case "deposit":
+        return setDepositReceived(db, staff.orgId, str(body, "tenancyId", 64), { received: paise(body, "received"), expected: paise(body, "expected") });
       case "notice":
         return giveNotice(db, staff.orgId, str(body, "tenancyId", 64), today);
       case "withdraw-notice":
