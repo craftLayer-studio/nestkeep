@@ -14,7 +14,8 @@ export function rateLimit(key: string, limit: number, windowMs: number, now = Da
   return b.count <= limit;
 }
 
+/** Cloudflare sets cf-connecting-ip itself. A caller can write any x-forwarded-for, so that is only for local runs. */
 export function clientIp(request: Request): string {
-  const fwd = request.headers.get("x-forwarded-for");
-  return (fwd?.split(",")[0] || request.headers.get("x-real-ip") || "local").trim();
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0].trim();
+  return request.headers.get("cf-connecting-ip")?.trim() || forwarded || "local";
 }
