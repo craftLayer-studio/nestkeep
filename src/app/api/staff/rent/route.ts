@@ -4,6 +4,7 @@ import { BadRequest, bool, date, handle, oneOf, optStr, paise, readBody, str } f
 import { requireStaff } from "@/server/session";
 import { sendOwnerDigest } from "@/server/store/dashboard";
 import { ensureInvoices, recordPayment, runReminders, sendReminder, setLateFeeWaived } from "@/server/store/rent";
+import { deleteExpiredKycFiles } from "@/server/store/residents";
 
 export async function POST(request: Request) {
   return handle(async () => {
@@ -20,6 +21,7 @@ export async function POST(request: Request) {
           {
             invoiceId: str(body, "invoiceId", 64),
             amount: paise(body, "amount"),
+            expectedBalance: body.expectedBalance === undefined ? undefined : paise(body, "expectedBalance"),
             mode: oneOf(body, "mode", ["upi", "cash", "bank"] as const),
             reference: optStr(body, "reference", 60),
             paidOn: body.paidOn ? date(body, "paidOn") : today,
@@ -41,6 +43,7 @@ export async function POST(request: Request) {
       case "daily-jobs": {
         const reminders = await runReminders(db, staff.orgId, today);
         await sendOwnerDigest(db, staff.orgId, today);
+        await deleteExpiredKycFiles(db, staff.orgId, today);
         return reminders;
       }
     }

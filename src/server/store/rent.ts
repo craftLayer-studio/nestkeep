@@ -17,8 +17,9 @@ import {
 import { upiIntentLinks } from "../adapters/payments";
 import type { Db } from "../db/client";
 import { beds, invoices, payments, properties, residents, rooms, tenancies } from "../db/schema";
-import { badRequest, notFound } from "../errors";
+import { badRequest, notFound, StoreError } from "../errors";
 import { newId } from "../ids";
+import { lockTenancy } from "./locks";
 import { getOrg, lateFeeRule, type Org } from "./org";
 import { notifyResident, portalUrl } from "./notify";
 
@@ -135,34 +136,43 @@ async function oneRow(db: Db, orgId: string, invoiceId: string, today: IsoDate):
 
 /**
  * Record a payment (UPI seen in the owner's app, cash or bank). The amount is checked against the
- * balance computed on the server; the client never sends totals.
+ * balance computed on the server; the client never sends totals. `expectedBalance` is what the person
+ * saw when they tapped: when it no longer holds, the same payment may already be in, so nothing is saved.
  */
 export async function recordPayment(
   db: Db,
   orgId: string,
-  input: { invoiceId: string; amount: number; mode: "upi" | "cash" | "bank"; reference?: string; paidOn: IsoDate; recordedBy: string },
+  input: { invoiceId: string; amount: number; expectedBalance?: number; mode: "upi" | "cash" | "bank"; reference?: string; paidOn: IsoDate; recordedBy: string },
   today: IsoDate,
 ) {
   if (!isIsoDate(input.paidOn) || input.paidOn > today) throw badRequest("Payment date must be today or earlier");
-  const row = await oneRow(db, orgId, input.invoiceId, today);
-  const err = checkPayment(input.amount, row.view.balance);
-  if (err) throw badRequest(err);
-  await db.insert(payments).values({
-    id: newId(),
-    orgId,
-    invoiceId: input.invoiceId,
-    amount: input.amount,
-    mode: input.mode,
-    reference: input.reference?.trim() || null,
-    paidOn: input.paidOn,
-    recordedBy: input.recordedBy,
+  const after = await db.transaction(async (tx) => {
+    const [invoice] = await tx.select({ tenancyId: invoices.tenancyId }).from(invoices).where(and(eq(invoices.orgId, orgId), eq(invoices.id, input.invoiceId)));
+    if (!invoice) throw notFound("Invoice");
+    await lockTenancy(tx, orgId, invoice.tenancyId);
+    const row = await oneRow(tx, orgId, input.invoiceId, today);
+    if (input.expectedBalance !== undefined && input.expectedBalance !== row.view.balance) {
+      throw new StoreError(409, "The balance changed since you opened this. Reload the page and check the ledger.");
+    }
+    const err = checkPayment(input.amount, row.view.balance);
+    if (err) throw badRequest(err);
+    await tx.insert(payments).values({
+      id: newId(),
+      orgId,
+      invoiceId: input.invoiceId,
+      amount: input.amount,
+      mode: input.mode,
+      reference: input.reference?.trim() || null,
+      paidOn: input.paidOn,
+      recordedBy: input.recordedBy,
+    });
+    return oneRow(tx, orgId, input.invoiceId, today);
   });
-  const after = await oneRow(db, orgId, input.invoiceId, today);
-  const [resident] = await db.select().from(residents).where(eq(residents.id, row.resident.id));
+  const [resident] = await db.select().from(residents).where(eq(residents.id, after.resident.id));
   await notifyResident(db, resident, {
     kind: "service",
     template: "receipt",
-    body: `Receipt: ${formatINR(input.amount)} received for rent ${formatMonth(row.invoice.month)} (${input.mode.toUpperCase()}). ${
+    body: `Receipt: ${formatINR(input.amount)} received for rent ${formatMonth(after.invoice.month)} (${input.mode.toUpperCase()}). ${
       after.view.balance > 0 ? `Balance due: ${formatINR(after.view.balance)}.` : "Fully paid. Thank you!"
     }`,
   });
@@ -188,12 +198,12 @@ function reminderBody(row: LedgerRow, stage: Parameters<typeof reminderText>[0][
 }
 
 /**
- * Daily reminder job: for each unpaid invoice, send the reminder for the stage reached
- * (3 days before, due day, +3, +7). Each (invoice, stage) is sent at most once.
+ * Daily reminder job: for each unpaid invoice, prepare the reminder for the stage reached
+ * (3 days before, due day, +3, +7). Each (invoice, stage) is prepared at most once.
  */
 export async function runReminders(db: Db, orgId: string, today: IsoDate) {
   const open = await openBalances(db, orgId, today);
-  const result = { sent: 0, skipped: 0, alreadySent: 0 };
+  const result = { prepared: 0, skipped: 0, alreadyPrepared: 0 };
   for (const row of open) {
     const stage = reminderStage(row.invoice.dueDate, today);
     if (stage === null) continue;
@@ -204,9 +214,9 @@ export async function runReminders(db: Db, orgId: string, today: IsoDate) {
       body: reminderBody(row, stage),
       dedupeKey: `rem:${row.invoice.id}:${stage}`,
     });
-    if (res.status === "sent") result.sent++;
+    if (res.status === "prepared") result.prepared++;
     else if (res.status === "skipped") result.skipped++;
-    else result.alreadySent++;
+    else result.alreadyPrepared++;
   }
   return result;
 }

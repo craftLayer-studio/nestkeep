@@ -7,7 +7,7 @@ import { newId } from "../ids";
 import { resolveQr } from "./inventory";
 import { notifyResident } from "./notify";
 
-/** Public: a visitor signs in at the gate QR. The host resident is told on WhatsApp. */
+/** Public: a visitor signs in at the gate QR. A WhatsApp message to the host is prepared (simulated). */
 export async function logVisitor(
   db: Db,
   qrToken: string,
@@ -65,9 +65,11 @@ export async function listVisitors(db: Db, orgId: string, since: IsoDate) {
 }
 
 export async function checkOutVisitor(db: Db, orgId: string, visitorId: string, now = Date.now()) {
-  const [v] = await db.select().from(visitors).where(and(eq(visitors.orgId, orgId), eq(visitors.id, visitorId)));
-  if (!v) throw notFound("Visitor");
-  if (v.outAt) throw badRequest("Already checked out");
-  const [u] = await db.update(visitors).set({ outAt: new Date(now) }).where(eq(visitors.id, v.id)).returning();
-  return u;
+  return db.transaction(async (tx) => {
+    const [v] = await tx.select().from(visitors).where(and(eq(visitors.orgId, orgId), eq(visitors.id, visitorId))).for("update");
+    if (!v) throw notFound("Visitor");
+    if (v.outAt) throw badRequest("Already checked out");
+    const [u] = await tx.update(visitors).set({ outAt: new Date(now) }).where(eq(visitors.id, v.id)).returning();
+    return u;
+  });
 }

@@ -72,27 +72,31 @@ export async function listTickets(db: Db, orgId: string, statuses?: TicketStatus
 }
 
 export async function updateTicket(db: Db, orgId: string, ticketId: string, input: { status?: TicketStatus; assignee?: string }, now = Date.now()) {
-  const [t] = await db.select().from(tickets).where(and(eq(tickets.orgId, orgId), eq(tickets.id, ticketId)));
-  if (!t) throw notFound("Ticket");
-  const patch: Partial<Ticket> = {};
-  if (input.status && input.status !== t.status) {
-    try {
-      patch.status = transitionTicket(t.status, input.status);
-    } catch (e) {
-      if (e instanceof InvalidTicketTransition) throw badRequest(e.message);
-      throw e;
+  const { t, patch, updated } = await db.transaction(async (tx) => {
+    const [t] = await tx.select().from(tickets).where(and(eq(tickets.orgId, orgId), eq(tickets.id, ticketId))).for("update");
+    if (!t) throw notFound("Ticket");
+    const patch: Partial<Ticket> = {};
+    if (input.status && input.status !== t.status) {
+      try {
+        patch.status = transitionTicket(t.status, input.status);
+      } catch (e) {
+        if (e instanceof InvalidTicketTransition) throw badRequest(e.message);
+        throw e;
+      }
+      patch.resolvedAt = input.status === "resolved" ? new Date(now) : input.status === "open" ? null : t.resolvedAt;
     }
-    patch.resolvedAt = input.status === "resolved" ? new Date(now) : input.status === "open" ? null : t.resolvedAt;
-  }
-  if (input.assignee !== undefined) patch.assignee = input.assignee.trim() || null;
-  const [updated] = await db.update(tickets).set(patch).where(eq(tickets.id, t.id)).returning();
+    if (input.assignee !== undefined) patch.assignee = input.assignee.trim() || null;
+    if (!Object.keys(patch).length) return { t, patch, updated: t };
+    const [updated] = await tx.update(tickets).set(patch).where(eq(tickets.id, t.id)).returning();
+    return { t, patch, updated };
+  });
   if (patch.status === "resolved" && t.residentId) {
     const [r] = await db.select().from(residents).where(eq(residents.id, t.residentId));
     if (r) {
       await notifyResident(db, r, {
         kind: "service",
         template: "ticket_resolved",
-        body: `Your ${CATEGORY_LABELS[t.category as TicketCategory] ?? t.category} complaint (${t.qrLabel}) is marked ${TICKET_STATUS_LABELS.resolved}. Reply if it is not fixed.`,
+        body: `Your ${CATEGORY_LABELS[t.category as TicketCategory] ?? t.category} complaint (${t.qrLabel}) is marked ${TICKET_STATUS_LABELS.resolved}. If it is not fixed, raise it again from the QR code or tell the warden.`,
       });
     }
   }
