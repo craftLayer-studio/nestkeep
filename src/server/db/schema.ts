@@ -216,7 +216,8 @@ export const outbox = pgTable(
     kind: text("kind", { enum: ["service", "marketing"] }).notNull(),
     template: text("template").notNull(),
     body: text("body").notNull(),
-    status: text("status", { enum: ["sent", "skipped"] }).notNull(),
+    // "sent" is only on old rows: nothing was ever sent (see src/domain/messages.ts).
+    status: text("status", { enum: ["prepared", "sent", "skipped"] }).notNull(),
     reason: text("reason"),
     dedupeKey: text("dedupe_key"),
     createdAt: createdAt(),

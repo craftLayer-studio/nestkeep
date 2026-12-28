@@ -49,7 +49,7 @@ export function VisitorsView({ rows }: { rows: Row[] }) {
   ];
   return (
     <VStack gap={5}>
-      <PageHeader title="Visitor log" description={`Last 7 days. ${inside} visitor${inside === 1 ? "" : "s"} inside now. Visitors sign in by scanning the gate QR; the host resident is told on WhatsApp.`} />
+      <PageHeader title="Visitor log" description={`Last 7 days. ${inside} visitor${inside === 1 ? "" : "s"} inside now. Visitors sign in by scanning the gate QR. Call the host yourself: the WhatsApp message to them is simulated, not sent.`} />
       <Table<Row> data={rows} columns={cols} idKey={(r) => r.v.id} />
     </VStack>
   );

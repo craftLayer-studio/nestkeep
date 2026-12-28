@@ -79,7 +79,7 @@ export function QrPageView({ token, org, place, menu }: Props) {
           <Selector label="What is wrong?" value={category} onChange={(v) => setCategory(v ?? undefined)} options={TICKET_CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABELS[c] }))} presentation="adaptive" />
           <TextArea label="Describe it" value={description} onChange={setDescription} placeholder="Geyser not working since morning" maxLength={1000} />
           <TextInput label="Your name" value={name} onChange={setName} />
-          <TextInput label="Mobile number" type="tel" inputMode="tel" value={phone} onChange={setPhone} isOptional description="So we can update you on WhatsApp" />
+          <TextInput label="Mobile number" type="tel" inputMode="tel" value={phone} onChange={setPhone} isOptional description="Shows the complaint on your resident page" />
           <Button
             label="Send to the warden"
             variant="primary"
@@ -118,7 +118,7 @@ export function QrPageView({ token, org, place, menu }: Props) {
           <TextInput label="Purpose" value={vPurpose} onChange={setVPurpose} placeholder="Parent visit, delivery, friend" />
           {place.room ? null : <TextInput label="Room you are visiting" value={vRoom} onChange={setVRoom} />}
           <CheckboxInput
-            label="I agree that my name, number and visit time are recorded for the safety of residents and kept for 90 days."
+            label="I agree that my name, number, purpose and visit time are recorded in the visitor log for the safety of residents."
             value={vNotice}
             onChange={setVNotice}
           />
@@ -126,7 +126,7 @@ export function QrPageView({ token, org, place, menu }: Props) {
             label="Sign in"
             variant="primary"
             isDisabled={!vName.trim() || !vPhone.trim() || !vPurpose.trim() || !vNotice}
-            clickAction={async () => run({ action: "visitor", name: vName, phone: vPhone, purpose: vPurpose, hostRoom: vRoom, acceptNotice: vNotice }, () => "Signed in. The resident has been told you are here.")}
+            clickAction={async () => run({ action: "visitor", name: vName, phone: vPhone, purpose: vPurpose, hostRoom: vRoom, acceptNotice: vNotice }, () => "Signed in. Please ask the warden to call the resident: messages are simulated for now, not sent.")}
           />
         </VStack>
       ) : null}
@@ -134,12 +134,12 @@ export function QrPageView({ token, org, place, menu }: Props) {
       {tab === "me" ? (
         <VStack gap={3}>
           <Heading level={2}>Open my resident page</Heading>
-          <Text color="secondary">Pay rent by UPI, skip meals, see your complaints and give notice. We send your private link on WhatsApp.</Text>
+          <Text color="secondary">Pay rent by UPI, skip meals, see your complaints and give notice. WhatsApp is simulated for now, so ask the owner for your private link.</Text>
           <TextInput label="Your mobile number" type="tel" inputMode="tel" value={mePhone} onChange={setMePhone} />
           <Button
-            label="Send my link"
+            label="Ask for my link"
             variant="primary"
-            clickAction={async () => run({ action: "portal-link", phone: mePhone }, () => (org.isDemo ? "If the number is registered, the link is on its way. Demo: see it in the owner's WhatsApp outbox." : "If the number is registered, the link is on its way on WhatsApp."))}
+            clickAction={async () => run({ action: "portal-link", phone: mePhone }, () => `If the number is registered, a message with the link was prepared (simulated, not sent). ${org.isDemo ? "Demo: see it in the owner's WhatsApp outbox." : "The owner can show it to you."}`)}
           />
         </VStack>
       ) : null}

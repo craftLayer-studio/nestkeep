@@ -12,7 +12,7 @@ import type { TableColumn } from "@astryxdesign/core/Table";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { VStack } from "@astryxdesign/core/VStack";
-import { formatDateTime, formatPhone } from "@/domain";
+import { formatDateTime, formatPhone, MESSAGE_STATUS_LABELS } from "@/domain";
 import type { listOutbox } from "@/server/store/outbox";
 import { useAction } from "@/lib/client";
 import { PageHeader } from "./ui";
@@ -57,7 +57,7 @@ export function MessagesView({ rows }: { rows: Row[] }) {
       width: proportional(1),
       renderCell: (r) => (
         <VStack gap={0.5} hAlign="start">
-          <Badge label={r.m.status === "sent" ? "Sent" : "Skipped"} variant={r.m.status === "sent" ? "success" : "neutral"} />
+          <Badge label={MESSAGE_STATUS_LABELS[r.m.status]} variant={r.m.status === "skipped" ? "neutral" : "info"} />
           {r.m.reason ? <Text type="supporting">{r.m.reason}</Text> : null}
         </VStack>
       ),
@@ -65,17 +65,17 @@ export function MessagesView({ rows }: { rows: Row[] }) {
   ];
   return (
     <VStack gap={5}>
-      <PageHeader title="WhatsApp outbox" description="Every message NestKeep would send. Nothing leaves this server: the WhatsApp adapter is simulated." />
-      <Banner status="info" title="Simulated messaging" description="A WhatsApp Business (BSP) adapter replaces the simulated one in production. Consent is checked in the adapter, so offers never reach residents who did not opt in." />
+      <PageHeader title="WhatsApp outbox" description="Every message NestKeep prepared. Nothing leaves this server: WhatsApp is simulated." />
+      <Banner status="info" title="Simulated, not sent" description="No WhatsApp provider is connected, so residents get none of these. Consent is already checked: residents who did not opt in show as skipped." />
       <Card variant="muted">
         <VStack gap={3}>
-          <Heading level={2}>Send an offer or announcement</Heading>
+          <Heading level={2}>Prepare an offer or announcement</Heading>
           <TextArea label="Message" value={text} onChange={setText} maxLength={500} rows={3} />
           <HStack>
             <Button
-              label="Send to current residents"
+              label="Prepare for current residents"
               variant="primary"
-              clickAction={async () => void (await act<{ sent: number; skipped: number }>("/api/staff/messages", { text }, (r) => `Sent to ${r.sent}; ${r.skipped} skipped (no offers consent)`))}
+              clickAction={async () => void (await act<{ prepared: number; skipped: number }>("/api/staff/messages", { text }, (r) => `Prepared for ${r.prepared} (simulated, not sent); ${r.skipped} skipped (no offers consent)`))}
             />
           </HStack>
         </VStack>

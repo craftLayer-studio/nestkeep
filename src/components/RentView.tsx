@@ -73,7 +73,7 @@ export function RentView({ rows, month, today, summary }: { rows: LedgerRow[]; m
                 setMode("upi");
               }}
             />
-            <Button label="Remind" size="sm" clickAction={async () => void (await act("/api/staff/rent", { action: "remind", invoiceId: r.invoice.id }, `Reminder sent to ${r.resident.name} (simulated WhatsApp)`))} />
+            <Button label="Remind" size="sm" clickAction={async () => void (await act("/api/staff/rent", { action: "remind", invoiceId: r.invoice.id }, `Reminder prepared for ${r.resident.name} (simulated, not sent)`))} />
             {r.view.lateFee > 0 || r.invoice.lateFeeWaived ? (
               <Button
                 label={r.invoice.lateFeeWaived ? "Restore fee" : "Waive fee"}
@@ -109,7 +109,7 @@ export function RentView({ rows, month, today, summary }: { rows: LedgerRow[]; m
             <Button
               label="Run reminders"
               variant="primary"
-              clickAction={async () => void (await act<{ sent: number; skipped: number; alreadySent: number }>("/api/staff/rent", { action: "run-reminders" }, (r) => `${r.sent} sent, ${r.skipped} skipped, ${r.alreadySent} already sent`))}
+              clickAction={async () => void (await act<{ prepared: number; skipped: number; alreadyPrepared: number }>("/api/staff/rent", { action: "run-reminders" }, (r) => `${r.prepared} prepared (simulated, not sent), ${r.skipped} skipped, ${r.alreadyPrepared} prepared before`))}
             />
           </>
         }
@@ -129,7 +129,7 @@ export function RentView({ rows, month, today, summary }: { rows: LedgerRow[]; m
       </SegmentedControl>
       <Table<Row> data={shown} columns={cols} idKey={(r) => r.invoice.id} />
       <Text type="supporting" color="secondary">
-        Reminders go out 3 days before, on the due day, and 3 and 7 days after, only to residents who opted in to WhatsApp updates. Messages are simulated and appear in the outbox.
+        Run reminders prepares a message for each unpaid invoice 3 days before, on the due day, and 3 and 7 days after, only for residents who opted in to WhatsApp updates. Messages are simulated, not sent, and appear in the outbox.
       </Text>
 
       <Dialog isOpen={paying !== null} onOpenChange={(o) => !o && setPaying(null)} purpose="form" width={420} padding={6}>
@@ -157,7 +157,7 @@ export function RentView({ rows, month, today, summary }: { rows: LedgerRow[]; m
                 variant="primary"
                 clickAction={async () => {
                   const rupees = parseRupees(amount);
-                  const ok = await act("/api/staff/rent", { action: "pay", invoiceId: paying.invoice.id, amount: rupees, mode, reference }, "Payment saved. Receipt sent on WhatsApp (simulated).");
+                  const ok = await act("/api/staff/rent", { action: "pay", invoiceId: paying.invoice.id, amount: rupees, expectedBalance: paying.view.balance / 100, mode, reference }, "Payment saved. Receipt prepared (simulated, not sent).");
                   if (ok) setPaying(null);
                 }}
               />

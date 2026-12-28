@@ -1,5 +1,6 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { addDays, addMonths, dueDateFor, istDate, monthOf, NOTICE_VERSION, rupees, type IsoDate } from "@/domain";
+import { documentStore } from "../adapters/storage";
 import { newId, newToken } from "../ids";
 import { ensureInvoices } from "../store/rent";
 import type { Db } from "./client";
@@ -14,6 +15,7 @@ import {
   payments,
   properties,
   qrCodes,
+  residentDocuments,
   residents,
   rooms,
   staffUsers,
@@ -44,8 +46,14 @@ export async function ensureSeeded(db: Db): Promise<void> {
   await seedDemo(db);
 }
 
-/** Delete and re-create the demo business. */
+/** Delete and re-create the demo business. Visitors upload files to it, so those go too: without a row nothing could find them. */
 export async function resetDemo(db: Db, now = Date.now()): Promise<Seeded> {
+  const files = await db
+    .select({ fileRef: residentDocuments.fileRef })
+    .from(residentDocuments)
+    .innerJoin(orgs, eq(orgs.id, residentDocuments.orgId))
+    .where(and(eq(orgs.isDemo, true), isNotNull(residentDocuments.fileRef)));
+  for (const { fileRef } of files) await documentStore().remove(fileRef!);
   await db.delete(orgs).where(eq(orgs.isDemo, true));
   return seedDemo(db, now);
 }
@@ -210,7 +218,7 @@ export async function seedDemo(db: Db, now = Date.now()): Promise<Seeded> {
           outboxRows.push({
             id: newId(), orgId, channel: "whatsapp", toPhone: p.phone, residentId: rid, kind: "service", template: `rent_reminder_${stage}`,
             body: `Hi ${p.name.split(" ")[0]}, your rent for this month ${stage < 0 ? "is due on the 5th" : stage === 0 ? "is due today" : `is ${stage} days late`}. Pay by UPI from your resident page.`,
-            status: "sent", dedupeKey: `rem:${iid}:${stage}`, createdAt: day(sendOn),
+            status: "prepared", dedupeKey: `rem:${iid}:${stage}`, createdAt: day(sendOn),
           });
         }
       }
@@ -218,7 +226,7 @@ export async function seedDemo(db: Db, now = Date.now()): Promise<Seeded> {
   }
   outboxRows.push({
     id: newId(), orgId, channel: "whatsapp", toPhone: "+919811100001", residentId: residentIds["Rahul Verma"], kind: "marketing", template: "offer",
-    body: "Refer a friend who moves in this month and get ₹1,000 off your next rent.", status: "sent", dedupeKey: "offer:seed:1", createdAt: day(addDays(today, -6)),
+    body: "Refer a friend who moves in this month and get ₹1,000 off your next rent.", status: "prepared", dedupeKey: "offer:seed:1", createdAt: day(addDays(today, -6)),
   });
   outboxRows.push({
     id: newId(), orgId, channel: "whatsapp", toPhone: "+919811100002", residentId: residentIds["Arjun Reddy"], kind: "marketing", template: "offer",

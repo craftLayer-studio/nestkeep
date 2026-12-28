@@ -1,5 +1,5 @@
 import { and, count, eq, inArray, ne } from "drizzle-orm";
-import { addDays, formatDate, formatINR, formatMonth, monthOf, slaBreached, summarizeCollection, type IsoDate, type TicketCategory } from "@/domain";
+import { addDays, depositDue, formatDate, formatINR, formatMonth, monthOf, slaBreached, summarizeCollection, type IsoDate, type TicketCategory } from "@/domain";
 import { messenger } from "../adapters/messaging";
 import type { Db } from "../db/client";
 import { residents, staffUsers, tenancies, tickets } from "../db/schema";
@@ -32,6 +32,7 @@ export async function ownerDashboard(db: Db, orgId: string, today: IsoDate, now 
     .filter((b) => b.status === "notice" && b.expectedExit && b.expectedExit <= horizon)
     .sort((a, b) => (a.expectedExit! < b.expectedExit! ? -1 : 1));
   const depositsHeld = live.reduce((s, t) => s + t.depositPaid, 0);
+  const depositsDue = live.reduce((s, t) => s + depositDue(t.deposit, t.depositPaid), 0);
 
   const [applicants] = await db.select({ n: count() }).from(residents).where(and(eq(residents.orgId, orgId), eq(residents.status, "applicant")));
   const activeResidents = await db
@@ -52,6 +53,7 @@ export async function ownerDashboard(db: Db, orgId: string, today: IsoDate, now 
     breachedTickets: breached,
     notices,
     depositsHeld,
+    depositsDue,
     applicants: Number(applicants?.n ?? 0),
     police: { verified, total: activeResidents.length },
     messages,

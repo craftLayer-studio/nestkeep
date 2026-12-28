@@ -9,4 +9,5 @@ export * from "./kyc";
 export * from "./tickets";
 export * from "./meals";
 export * from "./consent";
+export * from "./messages";
 export * from "./dashboard";

@@ -45,7 +45,7 @@ export function DashboardView({ data }: { data: Data }) {
       key: "act",
       header: "",
       width: proportional(1),
-      renderCell: (r) => <Button label="Remind" size="sm" clickAction={async () => void (await act("/api/staff/rent", { action: "remind", invoiceId: r.invoice.id }, "Reminder sent on WhatsApp (simulated)"))} />,
+      renderCell: (r) => <Button label="Remind" size="sm" clickAction={async () => void (await act("/api/staff/rent", { action: "remind", invoiceId: r.invoice.id }, "Reminder prepared (simulated, not sent)"))} />,
     },
   ];
   const noticeCols: TableColumn<Notice>[] = [
@@ -66,7 +66,7 @@ export function DashboardView({ data }: { data: Data }) {
               label="Run today's jobs"
               variant="primary"
               clickAction={async () =>
-                void (await act<{ sent: number; skipped: number; alreadySent: number }>("/api/staff/rent", { action: "daily-jobs" }, (r) => `Digest sent to you. Reminders: ${r.sent} sent, ${r.skipped} skipped (no consent), ${r.alreadySent} already sent`))
+                void (await act<{ prepared: number; skipped: number; alreadyPrepared: number }>("/api/staff/rent", { action: "daily-jobs" }, (r) => `Prepared in the outbox (simulated, not sent): your digest and ${r.prepared} reminders. ${r.skipped} skipped (no consent), ${r.alreadyPrepared} prepared before`))
               }
             />
             <Button label="Open the outbox" href="/app/messages" />
@@ -87,7 +87,7 @@ export function DashboardView({ data }: { data: Data }) {
 
       <Grid columns={{ minWidth: 200, max: 4, repeat: "fit" }} gap={4}>
         <StatTile label="On notice (next 30 days)" value={String(data.notices.length)} hint="Beds to refill" />
-        <StatTile label="Deposits held" value={formatINR(data.depositsHeld)} hint="Refundable at exit" />
+        <StatTile label="Deposits held" value={formatINR(data.depositsHeld)} hint={data.depositsDue ? `${formatINR(data.depositsDue)} still due` : "Refundable at exit"} />
         <StatTile label="Police verified" value={`${data.police.verified} / ${data.police.total}`} hint="Current residents" />
         <StatTile label="New applicants" value={String(data.applicants)} hint={<Link href="/app/beds">Assign a bed</Link>} />
       </Grid>
@@ -104,10 +104,10 @@ export function DashboardView({ data }: { data: Data }) {
       <Table<Notice> data={data.notices as Notice[]} columns={noticeCols} idKey="id" />
 
       <Divider />
-      <Heading level={2}>WhatsApp in the last 30 days (simulated)</Heading>
+      <Heading level={2}>WhatsApp in the last 30 days (simulated, not sent)</Heading>
       <Grid columns={{ minWidth: 200, max: 4, repeat: "fit" }} gap={4}>
-        <StatTile label="Service messages sent" value={String(data.messages.serviceSent)} hint="Reminders, receipts, updates" />
-        <StatTile label="Offers sent" value={String(data.messages.marketingSent)} hint="Only to opted-in residents" />
+        <StatTile label="Service messages prepared" value={String(data.messages.servicePrepared)} hint="Reminders, receipts, updates" />
+        <StatTile label="Offers prepared" value={String(data.messages.marketingPrepared)} hint="Only for opted-in residents" />
         <StatTile label="Skipped for consent" value={String(data.messages.serviceSkipped + data.messages.marketingSkipped)} hint="Not opted in" />
       </Grid>
     </VStack>

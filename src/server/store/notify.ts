@@ -8,7 +8,7 @@ type Resident = typeof residents.$inferSelect;
 
 export const portalUrl = (r: Pick<Resident, "portalToken">) => `${appUrl()}/r/${r.portalToken}`;
 
-/** Send a WhatsApp message to a resident through the messaging adapter (consent enforced there). */
+/** Prepare a WhatsApp message to a resident through the messaging adapter (consent enforced there). */
 export function notifyResident(
   db: Db,
   r: Resident,

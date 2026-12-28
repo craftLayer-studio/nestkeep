@@ -15,9 +15,9 @@ import { VStack } from "@astryxdesign/core/VStack";
 
 const FEATURES = [
   { title: "Bed board", body: "Every bed across every building: occupied, vacant, on notice, reserved or blocked. Assign a new resident in two taps." },
-  { title: "Rent that chases itself", body: "Monthly invoices, part payments, late fees by your rule, UPI payment links and WhatsApp reminders 3 days before, on the day, and after." },
+  { title: "Rent ledger and reminders", body: "Monthly invoices, part payments, late fees by your rule, UPI payment links, and reminder messages prepared 3 days before, on the day, and after. WhatsApp is simulated for now: nothing is sent." },
   { title: "Room QR complaints", body: "A QR in every room and common area. Residents report a leaking tap without calling you; the warden sees it with an SLA clock." },
-  { title: "Move-in, KYC and police verification", body: "Digital move-in form, masked Aadhaar, encrypted ID files, consent records and a police-verification status for each resident." },
+  { title: "Move-in, KYC and police verification", body: "Digital move-in form, encrypted ID files, no Aadhaar files, consent records and a police-verification status for each resident." },
   { title: "Meal opt-out", body: "Residents skip a meal before the cut-off. The kitchen sees how many to cook for, so less food is wasted." },
   { title: "Visitor log, notice and deposits", body: "Visitors sign in at the gate QR. Notice periods, expected exits and deposit settlement statements in one place." },
 ];
@@ -42,7 +42,7 @@ export function LandingView({ demo }: { demo: { room: string | null; gate: strin
             Full beds, rent on time, zero chasing.
           </Heading>
           <Text type="large" color="secondary">
-            NestKeep runs the daily business of a PG with 20 to 500 beds: who sleeps where, who has paid, what is broken, how many will eat dinner, and who is at the gate. Residents use a QR code and a WhatsApp link. No app to install.
+            NestKeep runs the daily business of a PG with 20 to 500 beds: who sleeps where, who has paid, what is broken, how many will eat dinner, and who is at the gate. Residents use a QR code and a private link. No app to install.
           </Text>
           <HStack gap={2} wrap="wrap">
             <Button label="Try the demo" href="/login" variant="primary" size="lg" />
@@ -67,7 +67,7 @@ export function LandingView({ demo }: { demo: { room: string | null; gate: strin
         <VStack gap={3}>
           <Heading level={2}>Try the demo</Heading>
           <Text color="secondary">
-            The demo is a fictional business, Demo Nest Living, with two PGs in Bengaluru. Every name and number is made up. WhatsApp messages and payments are simulated.
+            The demo is a fictional business, Demo Nest Living, with two PGs in Bengaluru. Every name and number is made up. WhatsApp messages are simulated, not sent, and no real money moves.
           </Text>
           <List listStyle="decimal">
             <ListItem label={<Text>Sign in as the owner. The one-time code shows on screen in the demo.</Text>} />

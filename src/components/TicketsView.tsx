@@ -112,7 +112,7 @@ export function TicketsView({ rows, now }: { rows: Row[]; now: number }) {
   const openCount = rows.filter((r) => isOpenTicket(r.t.status)).length;
   return (
     <VStack gap={5}>
-      <PageHeader title="Complaints and maintenance" description="Raised by residents from the QR code in their room or a common area. Residents get a WhatsApp update when you resolve." />
+      <PageHeader title="Complaints and maintenance" description="Raised by residents from the QR code in their room or a common area. A WhatsApp update is prepared when you resolve (simulated, not sent)." />
       <SegmentedControl label="Ticket filter" value={tab} onChange={(v) => setTab(v as typeof tab)}>
         <SegmentedControlItem value="open" label={`Open (${openCount})`} />
         <SegmentedControlItem value="done" label={`Resolved and closed (${rows.length - openCount})`} />
