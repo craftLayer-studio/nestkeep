@@ -12,7 +12,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { VStack } from "@astryxdesign/core/VStack";
-import { CONSENT_TEXT, NOTICE_VERSION } from "@/domain";
+import { CONSENT_TEXT, KYC_APPLICANT_DAYS, KYC_RETENTION_DAYS, NOTICE_VERSION } from "@/domain";
 import { postJson } from "@/lib/client";
 import { PublicFrame } from "./PublicFrame";
 
@@ -31,11 +31,14 @@ export function JoinForm({ token, org, propertyName }: { token: string; org: { n
         <Banner status="success" title="Form received" description={`Thank you, ${f.name.split(" ")[0]}. The owner of ${propertyName} will confirm your bed and share KYC steps.`} />
         {result.demoPortalToken ? (
           <Text>
-            Demo: <Link href={`/r/${result.demoPortalToken}`}>open your resident page</Link>. In a live PG the link arrives on WhatsApp.
+            Demo: <Link href={`/r/${result.demoPortalToken}`}>open your resident page</Link>.
           </Text>
         ) : (
-          <Text>{consentService ? "Your resident page link is on its way on WhatsApp." : "Ask the warden for your resident page link."}</Text>
+          <Text>Ask the owner for your resident page link.</Text>
         )}
+        <Text color="secondary">
+          If this number was already on file, its saved details and choices were not changed. Ask the owner about them. WhatsApp messages are simulated for now, so none was sent.
+        </Text>
       </PublicFrame>
     );
   }
@@ -73,10 +76,14 @@ export function JoinForm({ token, org, propertyName }: { token: string; org: { n
             <ListItem label={`Rent is due on day ${org.dueDay} of each month. A late fee applies after the grace period, as per the rent agreement.`} />
             <ListItem label={`Give ${org.noticeDays} days' notice before moving out. The deposit is refunded after dues and damages.`} />
             <ListItem label="Visitors sign in at the gate. No overnight guests without the warden's approval." />
-            <ListItem label="We collect your details and ID to run your stay and for police tenant verification as required by law. Only a masked Aadhaar number is kept; files are encrypted and deleted after you leave and the legal retention period ends." />
+            <ListItem label="We collect your details and ID to run your stay and for police tenant verification as required by law." />
+            <ListItem label="Aadhaar files are not accepted. Show the card at the desk, where only the last 4 digits are saved, or give another ID." />
+            <ListItem
+              label={`Other ID files are encrypted. They are kept while you stay and for ${KYC_RETENTION_DAYS} days after you move out, or ${KYC_APPLICANT_DAYS} days if you never move in. After that they are deleted the next time staff open NestKeep. The ID type and the last 4 characters of its number stay on your record.`}
+            />
           </List>
           <Text type="supporting" color="secondary">
-            Notice version {NOTICE_VERSION}. You can withdraw WhatsApp consent anytime from your resident page.
+            Notice version {NOTICE_VERSION}. You can withdraw WhatsApp consent anytime from your resident page. WhatsApp messages are simulated for now: none is sent.
           </Text>
         </VStack>
       </Card>

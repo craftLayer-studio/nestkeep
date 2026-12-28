@@ -64,22 +64,21 @@ describe("seed and bed board", () => {
 describe("onboarding, KYC and move-in", () => {
   it("captures consent separately and moves the applicant into a bed", async () => {
     const join = await qr("join", "Koramangala");
-    const res = await submitOnboarding(
+    await submitOnboarding(
       db,
       join.token,
       { name: "Test Kumar", phone: "98765 43210", emergencyName: "Mom", emergencyPhone: "9876500000", acceptRules: true, consentService: true, consentMarketing: false },
       NOW,
     );
-    const [r] = await db.select().from(residents).where(eq(residents.id, res.id));
-    expect(r.phone).toBe("+919876543210");
+    const [r] = await db.select().from(residents).where(eq(residents.phone, "+919876543210"));
     expect(r.status).toBe("applicant");
     expect(r.consentMarketing).toBe(false);
 
-    const doc = await addDocument(db, orgId, r.id, { docType: "aadhaar", idNumber: "1234 5678 9012", file: { data: Buffer.from("fake-image"), mime: "image/png" } }, NOW);
-    expect(doc.maskedNumber).toBe("XXXX XXXX 9012");
+    const doc = await addDocument(db, orgId, r.id, { docType: "pan", idNumber: "ABCDE1234F", file: Buffer.from("%PDF-fake") }, NOW);
+    expect(doc.maskedNumber).toBe("XXXXXX234F");
     const file = await readDocumentFile(db, orgId, doc.id);
-    expect(file.data.toString()).toBe("fake-image");
-    await expect(addDocument(db, orgId, r.id, { docType: "aadhaar", file: { data: Buffer.from("x"), mime: "text/html" } })).rejects.toThrow(/JPG/);
+    expect(file.data.toString()).toBe("%PDF-fake");
+    await expect(addDocument(db, orgId, r.id, { docType: "pan", file: Buffer.from("x") })).rejects.toThrow(/JPG/);
 
     await setPoliceStatus(db, orgId, r.id, "packet_ready", undefined, NOW);
     await expect(setPoliceStatus(db, orgId, r.id, "submitted", "", NOW)).rejects.toThrow(/reference/);
@@ -129,8 +128,8 @@ describe("rent ledger", () => {
   it("sends each reminder stage once", async () => {
     const first = await runReminders(db, orgId, TODAY);
     const second = await runReminders(db, orgId, TODAY);
-    expect(second.sent).toBe(0);
-    expect(first.sent + first.alreadySent).toBe(second.alreadySent);
+    expect(second.prepared).toBe(0);
+    expect(first.prepared + first.alreadyPrepared).toBe(second.alreadyPrepared);
   });
 
   it("does not duplicate invoices", async () => {
@@ -144,7 +143,7 @@ describe("consent", () => {
   it("sends marketing only to opted-in residents and honours opt-out", async () => {
     const res = await sendOffer(db, orgId, "Diwali dinner on Saturday, all welcome!");
     const active = await db.select().from(residents).where(and(eq(residents.orgId, orgId), eq(residents.status, "active")));
-    expect(res.sent).toBe(active.filter((r) => r.consentMarketing).length);
+    expect(res.prepared).toBe(active.filter((r) => r.consentMarketing).length);
     expect(res.skipped).toBe(active.filter((r) => !r.consentMarketing).length);
     const skipped = await db.select().from(outbox).where(and(eq(outbox.orgId, orgId), eq(outbox.status, "skipped")));
     expect(skipped.every((m) => m.reason?.includes("consent"))).toBe(true);
@@ -152,7 +151,7 @@ describe("consent", () => {
     const rahul = active.find((r) => r.name === "Rahul Verma")!;
     await setConsent(db, rahul, "marketing", false, "resident_portal");
     const res2 = await sendOffer(db, orgId, "Another offer for everyone");
-    expect(res2.sent).toBe(res.sent - 1);
+    expect(res2.prepared).toBe(res.prepared - 1);
   });
 
   it("sends the portal link without revealing unknown numbers", async () => {

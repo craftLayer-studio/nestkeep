@@ -1,23 +1,24 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, lt, ne } from "drizzle-orm";
 import {
   addDays,
-  ALLOWED_MIME,
   canMovePolice,
+  checkDocumentFile,
   DOC_TYPES,
   istDate,
+  KYC_APPLICANT_DAYS,
   maskIdNumber,
-  MAX_DOC_BYTES,
   normalizeIndianPhone,
   NOTICE_VERSION,
   validateIdNumber,
   type ConsentPurpose,
   type DocType,
+  type IsoDate,
   type PoliceStatus,
 } from "@/domain";
 import { documentStore } from "../adapters/storage";
 import type { Db } from "../db/client";
 import { consentRecords, orgs, properties, residentDocuments, residents } from "../db/schema";
-import { badRequest, notFound, StoreError } from "../errors";
+import { badRequest, notFound } from "../errors";
 import { newId, newToken } from "../ids";
 import { resolveQr } from "./inventory";
 import { notifyResident, portalUrl } from "./notify";
@@ -37,7 +38,11 @@ export interface OnboardingInput {
   consentMarketing: boolean;
 }
 
-/** Public move-in form from a property's join QR. Creates an applicant the owner then assigns to a bed. */
+/**
+ * Public move-in form from a property's join QR. Creates an applicant the owner then assigns to a bed.
+ * Typing a phone number proves nothing about who holds it, so a number that is already saved keeps its
+ * details, consent and link, and the caller gets no link back. The page says the same thing in every case.
+ */
 export async function submitOnboarding(db: Db, qrToken: string, input: OnboardingInput, now = Date.now()) {
   const hit = await resolveQr(db, qrToken);
   if (!hit || hit.qr.kind !== "join") throw notFound("Form");
@@ -52,34 +57,41 @@ export async function submitOnboarding(db: Db, qrToken: string, input: Onboardin
   if (input.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) throw badRequest("Email looks wrong");
   const orgId = hit.qr.orgId;
 
-  const [existing] = await db.select().from(residents).where(and(eq(residents.orgId, orgId), eq(residents.phone, phone)));
-  if (existing && existing.status === "active") throw new StoreError(409, "This number already belongs to a current resident. Ask the warden for help.");
-
   const resident = await db.transaction(async (tx) => {
-    const values = {
-      propertyId: hit.property.id,
-      name: input.name.trim(),
-      email: input.email?.trim() || null,
-      gender: input.gender ?? null,
-      occupation: input.occupation?.trim() || null,
-      emergencyName: input.emergencyName.trim(),
-      emergencyPhone,
-      status: "applicant" as const,
-      consentService: input.consentService,
-      consentMarketing: input.consentMarketing,
-      rulesAcceptedAt: new Date(now),
-    };
-    let r: Resident;
-    if (existing) {
-      [r] = await tx.update(residents).set(values).where(eq(residents.id, existing.id)).returning();
-    } else {
-      [r] = await tx.insert(residents).values({ id: newId(), orgId, phone, portalToken: newToken(), ...values }).returning();
+    const [created] = await tx
+      .insert(residents)
+      .values({
+        id: newId(),
+        orgId,
+        phone,
+        portalToken: newToken(),
+        propertyId: hit.property.id,
+        name: input.name.trim(),
+        email: input.email?.trim() || null,
+        gender: input.gender ?? null,
+        occupation: input.occupation?.trim() || null,
+        emergencyName: input.emergencyName.trim(),
+        emergencyPhone,
+        status: "applicant",
+        consentService: input.consentService,
+        consentMarketing: input.consentMarketing,
+        rulesAcceptedAt: new Date(now),
+      })
+      .onConflictDoNothing({ target: [residents.orgId, residents.phone] })
+      .returning();
+    if (!created) {
+      // A past resident who comes back shows up as an applicant again, so staff can give them a bed.
+      await tx
+        .update(residents)
+        .set({ status: "applicant", propertyId: hit.property.id })
+        .where(and(eq(residents.orgId, orgId), eq(residents.phone, phone), eq(residents.status, "exited")));
+      return null;
     }
     await tx.insert(consentRecords).values(
       (["service", "marketing"] as const).map((purpose) => ({
         id: newId(),
         orgId,
-        residentId: r.id,
+        residentId: created.id,
         purpose,
         granted: purpose === "service" ? input.consentService : input.consentMarketing,
         noticeVersion: NOTICE_VERSION,
@@ -87,18 +99,19 @@ export async function submitOnboarding(db: Db, qrToken: string, input: Onboardin
         createdAt: new Date(now),
       })),
     );
-    return r;
+    return created;
   });
+  if (!resident) return { propertyName: hit.property.name, demoPortalToken: null };
 
   await notifyResident(db, resident, {
     kind: "service",
     template: "welcome",
     body: `Welcome to ${hit.property.name}, ${resident.name.split(" ")[0]}! Your move-in form is received. Your resident page (rent, meals, complaints): ${portalUrl(resident)}`,
   });
-  // The private link goes out on WhatsApp. Only the demo shows it on screen, so nobody can
-  // re-submit someone else's number to read their page.
+  // Only the demo shows the private link on screen, and only for a record this form just created, so nobody
+  // can re-submit someone else's number to read their page.
   const [org] = await db.select({ isDemo: orgs.isDemo }).from(orgs).where(eq(orgs.id, orgId));
-  return { id: resident.id, propertyName: hit.property.name, demoPortalToken: org?.isDemo ? resident.portalToken : null };
+  return { propertyName: hit.property.name, demoPortalToken: org?.isDemo ? resident.portalToken : null };
 }
 
 export async function listResidents(db: Db, orgId: string) {
@@ -138,12 +151,12 @@ export async function listConsents(db: Db, orgId: string, residentId: string) {
     .orderBy(desc(consentRecords.createdAt));
 }
 
-/** KYC: store only a masked ID number; the file itself is encrypted at rest. */
+/** KYC: store only a masked ID number; the file itself is checked first and encrypted at rest. No Aadhaar files. */
 export async function addDocument(
   db: Db,
   orgId: string,
   residentId: string,
-  input: { docType: string; idNumber?: string; file?: { data: Buffer; mime: string } },
+  input: { docType: string; idNumber?: string; file?: Buffer },
   now = Date.now(),
 ) {
   await getResident(db, orgId, residentId);
@@ -156,28 +169,31 @@ export async function addDocument(
     masked = maskIdNumber(docType, input.idNumber);
   }
   if (!input.file && !masked) throw badRequest("Add an ID number or a file");
-  let fileRef: string | null = null;
-  if (input.file) {
-    if (!(ALLOWED_MIME as readonly string[]).includes(input.file.mime)) throw badRequest("File must be JPG, PNG, WebP or PDF");
-    if (input.file.data.length === 0 || input.file.data.length > MAX_DOC_BYTES) throw badRequest("File must be under 4 MB");
-    fileRef = await documentStore().put(orgId, input.file.data);
+  const checked = input.file ? checkDocumentFile(docType, input.file) : null;
+  if (checked && "error" in checked) throw badRequest(checked.error);
+  const fileRef = input.file ? await documentStore().put(orgId, input.file) : null;
+  try {
+    const [doc] = await db
+      .insert(residentDocuments)
+      .values({
+        id: newId(),
+        orgId,
+        residentId,
+        docType,
+        maskedNumber: masked,
+        fileRef,
+        mime: checked?.mime ?? null,
+        sizeBytes: input.file?.length ?? null,
+        // Kept until a year after today; the exit flow shortens this (DPDP storage limitation).
+        retentionUntil: addDays(istDate(now), KYC_APPLICANT_DAYS),
+      })
+      .returning();
+    return doc;
+  } catch (err) {
+    // A file with no row could never be found or deleted again.
+    if (fileRef) await documentStore().remove(fileRef);
+    throw err;
   }
-  const [doc] = await db
-    .insert(residentDocuments)
-    .values({
-      id: newId(),
-      orgId,
-      residentId,
-      docType,
-      maskedNumber: masked,
-      fileRef,
-      mime: input.file?.mime ?? null,
-      sizeBytes: input.file?.data.length ?? null,
-      // Kept until a year after today; the exit flow shortens this (DPDP storage limitation).
-      retentionUntil: addDays(istDate(now), 365),
-    })
-    .returning();
-  return doc;
 }
 
 export async function readDocumentFile(db: Db, orgId: string, docId: string) {
@@ -186,22 +202,53 @@ export async function readDocumentFile(db: Db, orgId: string, docId: string) {
   return { data: await documentStore().get(doc.fileRef), mime: doc.mime ?? "application/octet-stream", docType: doc.docType };
 }
 
+/** Owner deletes one document. The file goes first: if that fails the row stays, so it can be tried again. */
 export async function deleteDocument(db: Db, orgId: string, docId: string) {
-  const [doc] = await db.delete(residentDocuments).where(and(eq(residentDocuments.orgId, orgId), eq(residentDocuments.id, docId))).returning();
+  const [doc] = await db.select().from(residentDocuments).where(and(eq(residentDocuments.orgId, orgId), eq(residentDocuments.id, docId)));
   if (!doc) throw notFound("Document");
   if (doc.fileRef) await documentStore().remove(doc.fileRef);
+  await db.delete(residentDocuments).where(eq(residentDocuments.id, doc.id));
+}
+
+/**
+ * Delete ID files past their date, for everyone who is not staying now. Runs whenever staff open the app and
+ * with the daily jobs, because there is no scheduler. The row stays with the ID type and last four characters;
+ * stays, invoices and payments are never touched.
+ */
+export async function deleteExpiredKycFiles(db: Db, orgId: string, today: IsoDate) {
+  const due = await db
+    .select({ id: residentDocuments.id, fileRef: residentDocuments.fileRef })
+    .from(residentDocuments)
+    .innerJoin(residents, eq(residents.id, residentDocuments.residentId))
+    .where(and(eq(residentDocuments.orgId, orgId), isNotNull(residentDocuments.fileRef), lt(residentDocuments.retentionUntil, today), ne(residents.status, "active")));
+  const result = { deleted: 0, failed: 0 };
+  for (const doc of due) {
+    try {
+      await documentStore().remove(doc.fileRef!);
+      await db.update(residentDocuments).set({ fileRef: null, sizeBytes: null }).where(eq(residentDocuments.id, doc.id));
+      result.deleted++;
+    } catch (err) {
+      // The row keeps its file reference, so the next run tries again.
+      console.error(`Could not delete expired KYC file of document ${doc.id}`, err);
+      result.failed++;
+    }
+  }
+  return result;
 }
 
 export async function setPoliceStatus(db: Db, orgId: string, residentId: string, to: PoliceStatus, reference: string | undefined, now = Date.now()) {
-  const r = await getResident(db, orgId, residentId);
-  if (!canMovePolice(r.policeStatus, to)) throw badRequest(`Cannot move verification from ${r.policeStatus} to ${to}`);
-  if (to === "submitted" && !reference?.trim()) throw badRequest("Add the police portal reference number");
-  const [updated] = await db
-    .update(residents)
-    .set({ policeStatus: to, policeReference: reference?.trim() || r.policeReference, policeUpdatedAt: new Date(now) })
-    .where(eq(residents.id, r.id))
-    .returning();
-  return updated;
+  return db.transaction(async (tx) => {
+    const [r] = await tx.select().from(residents).where(and(eq(residents.orgId, orgId), eq(residents.id, residentId))).for("update");
+    if (!r) throw notFound("Resident");
+    if (!canMovePolice(r.policeStatus, to)) throw badRequest(`Cannot move verification from ${r.policeStatus} to ${to}`);
+    if (to === "submitted" && !reference?.trim()) throw badRequest("Add the police portal reference number");
+    const [updated] = await tx
+      .update(residents)
+      .set({ policeStatus: to, policeReference: reference?.trim() || r.policeReference, policeUpdatedAt: new Date(now) })
+      .where(eq(residents.id, r.id))
+      .returning();
+    return updated;
+  });
 }
 
 /** Consent change from the resident page. Always recorded; opt-out is one tap. */

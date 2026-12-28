@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { canMovePolice, maskIdNumber, validateIdNumber } from "./kyc";
+import { canMovePolice, checkDocumentFile, maskIdNumber, MAX_DOC_BYTES, validateIdNumber } from "./kyc";
+import { checkDepositReceived, depositDue } from "./tenancy";
+import { MESSAGE_STATUS_LABELS } from "./messages";
 import { InvalidTicketTransition, slaBreached, transitionTicket } from "./tickets";
 import { canChangeOptOut, cutoffAt, cutoffLabel, headcount } from "./meals";
 import { maySend } from "./consent";
@@ -15,6 +17,28 @@ describe("KYC", () => {
     expect(validateIdNumber("aadhaar", "1234")).not.toBeNull();
     expect(validateIdNumber("aadhaar", "1234 5678 9012")).toBeNull();
     expect(validateIdNumber("pan", "ABCDE1234F")).toBeNull();
+  });
+  it("rejects ID numbers that are not letters and digits", () => {
+    expect(validateIdNumber("college_id", "1RV/21-CS.045")).toBeNull();
+    expect(validateIdNumber("college_id", "<b>1234</b>")).not.toBeNull();
+    expect(validateIdNumber("college_id", "12")).not.toBeNull();
+  });
+  it("reads the file type from the bytes, not from the name the browser gives", () => {
+    const bytes = (...b: number[]) => Uint8Array.from(b);
+    const text = (t: string) => new TextEncoder().encode(t);
+    const png = bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+    expect(checkDocumentFile("pan", bytes(0xff, 0xd8, 0xff, 0xe0))).toEqual({ mime: "image/jpeg" });
+    expect(checkDocumentFile("pan", png)).toEqual({ mime: "image/png" });
+    expect(checkDocumentFile("pan", text("RIFF0000WEBPVP8 "))).toEqual({ mime: "image/webp" });
+    expect(checkDocumentFile("pan", text("%PDF-1.7"))).toEqual({ mime: "application/pdf" });
+    const refused = (data: Uint8Array) => (checkDocumentFile("pan", data) as { error: string }).error;
+    expect(refused(text("RIFF0000WAVEfmt "))).toMatch(/JPG, PNG, WebP or PDF/);
+    expect(refused(text("<html>"))).toMatch(/JPG, PNG, WebP or PDF/);
+    expect(refused(new Uint8Array(0))).toMatch(/empty/);
+    expect(refused(new Uint8Array(MAX_DOC_BYTES + 1))).toMatch(/4 MB/);
+  });
+  it("never accepts an Aadhaar file", () => {
+    expect(checkDocumentFile("aadhaar", Uint8Array.from([0xff, 0xd8, 0xff]))).toEqual({ error: expect.stringMatching(/Aadhaar files are not accepted/) });
   });
   it("moves police verification forward only along allowed steps", () => {
     expect(canMovePolice("not_started", "packet_ready")).toBe(true);
@@ -51,6 +75,24 @@ describe("meals", () => {
   it("computes headcount", () => {
     expect(headcount(40, 6)).toBe(34);
     expect(headcount(2, 5)).toBe(0);
+  });
+});
+
+describe("deposit received", () => {
+  it("allows zero up to the agreed deposit", () => {
+    expect(checkDepositReceived(0, 1000)).toBeNull();
+    expect(checkDepositReceived(1000, 1000)).toBeNull();
+    expect(checkDepositReceived(1001, 1000)).toMatch(/more than/);
+    expect(checkDepositReceived(-1, 1000)).toMatch(/negative/);
+    expect(checkDepositReceived(0.5, 1000)).not.toBeNull();
+    expect(depositDue(1000, 400)).toBe(600);
+  });
+});
+
+describe("message status", () => {
+  it("never tells the owner that a message was sent", () => {
+    expect(MESSAGE_STATUS_LABELS.prepared).toBe("Prepared, not sent");
+    expect(MESSAGE_STATUS_LABELS.sent).toBe("Prepared, not sent");
   });
 });
 

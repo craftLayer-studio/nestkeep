@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -21,6 +22,8 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { useToast } from "@astryxdesign/core/Toast";
 import { VStack } from "@astryxdesign/core/VStack";
 import {
+  ALLOWED_MIME,
+  depositDue,
   DOC_LABELS,
   DOC_TYPES,
   formatDate,
@@ -28,6 +31,8 @@ import {
   formatINR,
   formatMonth,
   formatPhone,
+  KYC_RETENTION_DAYS,
+  MAX_DOC_BYTES,
   nextPoliceStatuses,
   POLICE_LABELS,
   settleDeposit,
@@ -62,12 +67,16 @@ export function ResidentDetailView(props: {
   const [docType, setDocType] = useState<string | undefined>("aadhaar");
   const [idNumber, setIdNumber] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [deleting, setDeleting] = useState<Doc | null>(null);
+  const [depositText, setDepositText] = useState(String((t?.depositPaid ?? 0) / 100));
   const [policeRef, setPoliceRef] = useState(r.policeReference ?? "");
   const [dedLabel, setDedLabel] = useState("Cleaning and repairs");
   const [dedAmount, setDedAmount] = useState("0");
 
   const unpaid = props.ledger.reduce((s, l) => s + l.view.balance, 0);
   const dedPaise = Math.round((parseRupees(dedAmount) || 0) * 100);
+  const depositReceived = parseRupees(depositText);
+  const isAadhaar = docType === "aadhaar";
   const preview = t ? settleDeposit(t.depositPaid, unpaid, dedPaise ? [{ label: dedLabel, amount: dedPaise }] : []) : null;
 
   const upload = async () => {
@@ -82,10 +91,28 @@ export function ResidentDetailView(props: {
       showToast({ body: json.error ?? "Upload failed", type: "error" });
       return;
     }
-    showToast({ body: `Saved${json.maskedNumber ? ` as ${json.maskedNumber}` : ""}. File stored encrypted.` });
+    showToast({ body: `Saved${json.maskedNumber ? ` as ${json.maskedNumber}` : ""}.${json.hasFile ? " File stored encrypted." : ""}` });
     setIdNumber("");
     setFile(null);
     router.refresh();
+  };
+
+  const deleteDoc = async (doc: Doc) => {
+    const res = await fetch(`/api/staff/documents?id=${encodeURIComponent(doc.id)}`, { method: "DELETE" });
+    const json = await res.json().catch(() => ({}));
+    setDeleting(null);
+    if (!res.ok) {
+      showToast({ body: json.error ?? "Could not delete it", type: "error" });
+      return;
+    }
+    showToast({ body: "Document deleted" });
+    router.refresh();
+  };
+
+  const fileNote = (d: Doc) => {
+    if (!d.hasFile) return d.mime ? " · file deleted" : "";
+    if (r.status === "active") return ` · file kept until ${KYC_RETENTION_DAYS} days after move-out`;
+    return d.retentionUntil ? ` · file deleted after ${formatDate(d.retentionUntil)}` : "";
   };
 
   const ledgerCols: TableColumn<LRow>[] = [
@@ -161,19 +188,24 @@ export function ResidentDetailView(props: {
       <VStack gap={3}>
         <Heading level={2}>KYC documents</Heading>
         <Text type="supporting" color="secondary">
-          Only a masked ID number is stored (Aadhaar shows the last 4 digits). Files are encrypted on disk and deleted after the retention date.
+          Only the last 4 characters of an ID number are stored. Files are encrypted. After the date shown, a file is deleted the next time staff open NestKeep.
         </Text>
         <List hasDividers>
           {props.docs.map((d) => (
             <ListItem
               key={d.id}
               label={`${DOC_LABELS[d.docType as DocType] ?? d.docType}${d.maskedNumber ? `: ${d.maskedNumber}` : ""}`}
-              description={`Added ${formatDateTime(new Date(d.createdAt).getTime())}${d.retentionUntil ? ` · delete by ${formatDate(d.retentionUntil)}` : ""}`}
+              description={`Added ${formatDateTime(new Date(d.createdAt).getTime())}${fileNote(d)}${d.hasFile && d.docType === "aadhaar" ? ". This file may show the full Aadhaar number. The owner should delete it." : ""}`}
               endContent={
-                d.hasFile && isOwner ? (
-                  <Link href={`/api/staff/documents?id=${d.id}`} isExternalLink>
-                    View file
-                  </Link>
+                isOwner ? (
+                  <HStack gap={2} vAlign="center">
+                    {d.hasFile ? (
+                      <Link href={`/api/staff/documents?id=${d.id}`} isExternalLink>
+                        View file
+                      </Link>
+                    ) : null}
+                    <Button label="Delete" size="sm" variant="ghost" onClick={() => setDeleting(d)} />
+                  </HStack>
                 ) : d.hasFile ? (
                   <Badge label="File on record" />
                 ) : undefined
@@ -186,10 +218,23 @@ export function ResidentDetailView(props: {
           <VStack gap={3}>
             <Heading level={3}>Add a document</Heading>
             <Grid columns={{ minWidth: 220, max: 3, repeat: "fit" }} gap={3}>
-              <Selector label="Type" value={docType} onChange={(v) => setDocType(v ?? undefined)} options={DOC_TYPES.map((d) => ({ value: d, label: DOC_LABELS[d] }))} />
-              <TextInput label="ID number" value={idNumber} onChange={setIdNumber} isOptional description="Stored masked" />
-              <FileInput label="Photo or PDF" value={file} onChange={(f) => setFile(Array.isArray(f) ? (f[0] ?? null) : f)} accept="image/jpeg,image/png,image/webp,application/pdf" maxSize={4 * 1024 * 1024} isOptional />
+              <Selector
+                label="Type"
+                value={docType}
+                onChange={(v) => {
+                  setDocType(v ?? undefined);
+                  if (v === "aadhaar") setFile(null);
+                }}
+                options={DOC_TYPES.map((d) => ({ value: d, label: DOC_LABELS[d] }))}
+              />
+              <TextInput label="ID number" value={idNumber} onChange={setIdNumber} isOptional description="Only the last 4 characters are saved" />
+              {isAadhaar ? null : (
+                <FileInput label="Photo or PDF" value={file} onChange={(f) => setFile(Array.isArray(f) ? (f[0] ?? null) : f)} accept={ALLOWED_MIME.join(",")} maxSize={MAX_DOC_BYTES} isOptional />
+              )}
             </Grid>
+            <Text type="supporting" color="secondary">
+              {isAadhaar ? "Aadhaar files are not accepted. Look at the card at the desk and save its number, or pick another ID to upload." : "Do not upload an Aadhaar card under another type."}
+            </Text>
             <HStack>
               <Button label="Save document" variant="primary" clickAction={upload} isDisabled={!idNumber && !file} />
             </HStack>
@@ -203,7 +248,9 @@ export function ResidentDetailView(props: {
           <MetadataList columns="multi">
             <MetadataListItem label="Moved in">{formatDate(t.startDate)}</MetadataListItem>
             <MetadataListItem label="Rent">{formatINR(t.rent)} / month</MetadataListItem>
-            <MetadataListItem label="Deposit held">{formatINR(t.depositPaid)}</MetadataListItem>
+            <MetadataListItem label="Deposit agreed">{formatINR(t.deposit)}</MetadataListItem>
+            <MetadataListItem label="Deposit received">{formatINR(t.depositPaid)}</MetadataListItem>
+            {t.status !== "ended" && depositDue(t.deposit, t.depositPaid) ? <MetadataListItem label="Deposit due">{formatINR(depositDue(t.deposit, t.depositPaid))}</MetadataListItem> : null}
             <MetadataListItem label="Notice period">{t.noticeDays} days</MetadataListItem>
             <MetadataListItem label="Notice given">{t.noticeGivenOn ? formatDate(t.noticeGivenOn) : "No"}</MetadataListItem>
             <MetadataListItem label="Expected exit">{t.expectedExit ? formatDate(t.expectedExit) : "Not set"}</MetadataListItem>
@@ -211,6 +258,24 @@ export function ResidentDetailView(props: {
               <MetadataListItem label="Settled">{`Refund ${formatINR(t.depositRefund ?? 0)}, deductions ${formatINR(t.depositDeductions ?? 0)}${t.depositDeductionNote ? ` (${t.depositDeductionNote})` : ""}`}</MetadataListItem>
             ) : null}
           </MetadataList>
+          {isOwner && t.status !== "ended" ? (
+            <HStack gap={2} vAlign="end" wrap="wrap">
+              <TextInput
+                label="Total deposit received so far (₹)"
+                inputMode="decimal"
+                value={depositText}
+                onChange={setDepositText}
+                description="Only money you already have"
+              />
+              <Button
+                label="Save deposit"
+                isDisabled={Number.isNaN(depositReceived) || Math.round(depositReceived * 100) === t.depositPaid}
+                clickAction={async () =>
+                  void (await act("/api/staff/residents", { action: "deposit", tenancyId: t.id, received: depositReceived, expected: t.depositPaid / 100 }, "Deposit saved. Message to the resident prepared (simulated, not sent)."))
+                }
+              />
+            </HStack>
+          ) : null}
           {isOwner && t.status === "active" ? (
             <HStack>
               <Button label="Record notice given today" clickAction={async () => void (await act("/api/staff/residents", { action: "notice", tenancyId: t.id }, "Notice recorded"))} />
@@ -225,7 +290,7 @@ export function ResidentDetailView(props: {
                   <TextInput label="Deduction (₹)" inputMode="decimal" value={dedAmount} onChange={setDedAmount} />
                 </Grid>
                 <MetadataList columns="multi">
-                  <MetadataListItem label="Deposit">{formatINR(preview.deposit)}</MetadataListItem>
+                  <MetadataListItem label="Deposit received">{formatINR(preview.deposit)}</MetadataListItem>
                   <MetadataListItem label="Unpaid rent">{formatINR(preview.unpaidDues)}</MetadataListItem>
                   <MetadataListItem label="Deductions">{formatINR(preview.deductions)}</MetadataListItem>
                   <MetadataListItem label="Refund">{formatINR(preview.refund)}</MetadataListItem>
@@ -236,7 +301,7 @@ export function ResidentDetailView(props: {
                     label="Settle and mark moved out"
                     variant="primary"
                     clickAction={async () =>
-                      void (await act("/api/staff/residents", { action: "settle", tenancyId: t.id, deductions: dedPaise ? [{ label: dedLabel, amount: dedPaise / 100 }] : [] }, "Settled. Statement sent on WhatsApp (simulated)."))
+                      void (await act("/api/staff/residents", { action: "settle", tenancyId: t.id, deductions: dedPaise ? [{ label: dedLabel, amount: dedPaise / 100 }] : [] }, "Settled. Statement prepared (simulated, not sent)."))
                     }
                   />
                   <Button label="Withdraw notice" variant="ghost" clickAction={async () => void (await act("/api/staff/residents", { action: "withdraw-notice", tenancyId: t.id }, "Notice withdrawn"))} />
@@ -266,6 +331,15 @@ export function ResidentDetailView(props: {
           ))}
         </List>
       </VStack>
+
+      <AlertDialog
+        isOpen={deleting !== null}
+        onOpenChange={(open) => !open && setDeleting(null)}
+        title="Delete this document?"
+        description="This deletes the ID record and its file for good. Rent and deposit records stay."
+        actionLabel="Delete"
+        onAction={() => (deleting ? deleteDoc(deleting) : undefined)}
+      />
     </VStack>
   );
 }

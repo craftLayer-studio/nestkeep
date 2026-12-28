@@ -2,7 +2,7 @@
 export const CONSENT_PURPOSES = ["service", "marketing"] as const;
 export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
 
-export const NOTICE_VERSION = "2026-11-v1";
+export const NOTICE_VERSION = "2026-12-v2";
 
 export const CONSENT_TEXT: Record<ConsentPurpose, string> = {
   service: "Send me rent reminders, receipts and updates about my stay on WhatsApp.",

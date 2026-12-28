@@ -34,6 +34,26 @@ export async function readBody(request: Request): Promise<Record<string, unknown
   return value as Record<string, unknown>;
 }
 
+/** Read a multipart form, giving up as soon as the body passes the limit (a declared length may be missing or wrong). */
+export async function readForm(request: Request, maxBytes: number): Promise<FormData> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = request.body?.getReader();
+  for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
+    size += part.value.byteLength;
+    if (size > maxBytes) {
+      await reader?.cancel();
+      throw new BadRequest("Request too large");
+    }
+    chunks.push(part.value);
+  }
+  try {
+    return await new Response(Buffer.concat(chunks), { headers: { "content-type": request.headers.get("content-type") ?? "" } }).formData();
+  } catch {
+    throw new BadRequest("Body must be a form");
+  }
+}
+
 export function str(body: Record<string, unknown>, key: string, max = 200): string {
   const v = body[key];
   if (typeof v !== "string" || v.trim().length === 0 || v.length > max) throw new BadRequest(`${key} is required (up to ${max} characters)`);
