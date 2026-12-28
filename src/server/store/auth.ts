@@ -1,9 +1,9 @@
 import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
-import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { normalizeIndianPhone } from "@/domain";
-import { sessionSecret } from "../config";
+import { isDemoMode, sessionSecret } from "../config";
 import type { Db } from "../db/client";
-import { otpCodes, staffUsers } from "../db/schema";
+import { orgs, otpCodes, staffUsers } from "../db/schema";
 import { badRequest, StoreError } from "../errors";
 import { newId } from "../ids";
 
@@ -15,39 +15,61 @@ const MAX_ATTEMPTS = 5;
 
 const hashCode = (phone: string, code: string) => createHash("sha256").update(`${sessionSecret()}:${phone}:${code}`).digest("hex");
 
+/** The staff member with this phone, and whether their codes are public (the demo business shows them on screen). */
+async function staffByPhone(db: Db, phone: string) {
+  const [row] = await db.select({ staff: staffUsers, isDemo: orgs.isDemo }).from(staffUsers).innerJoin(orgs, eq(orgs.id, staffUsers.orgId)).where(eq(staffUsers.phone, phone));
+  return row ? { staff: row.staff, isCodePublic: row.isDemo && isDemoMode() } : null;
+}
+
 /**
- * Start phone + OTP sign-in. Returns the code only so the demo can show it on screen; a real SMS/
- * WhatsApp OTP adapter would send it instead. Unknown numbers get the same response shape.
+ * Start phone + OTP sign-in. Returns the code only for the demo business, whose sign-in page shows it. A real
+ * SMS/WhatsApp OTP adapter would send it instead; none is connected, so nobody else gets a code.
  */
 export async function requestOtp(db: Db, rawPhone: string, now = Date.now()): Promise<{ phone: string; code: string | null }> {
   const phone = normalizeIndianPhone(rawPhone);
   if (!phone) throw badRequest("Enter a valid 10-digit Indian mobile number");
-  const [staff] = await db.select().from(staffUsers).where(eq(staffUsers.phone, phone));
-  if (!staff) return { phone, code: null };
+  const found = await staffByPhone(db, phone);
+  if (!found) return { phone, code: null };
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   await db.insert(otpCodes).values({ id: newId(), phone, codeHash: hashCode(phone, code), expiresAt: new Date(now + OTP_TTL_MS), createdAt: new Date(now) });
-  return { phone, code };
+  return { phone, code: found.isCodePublic ? code : null };
+}
+
+const expired = () => new StoreError(401, "Code expired. Ask for a new one.");
+const wrongCode = () => new StoreError(401, "Wrong code");
+
+/** Demo numbers are shared by every visitor, so any unused code still works and one visitor cannot lock out another. */
+async function takeDemoCode(db: Db, phone: string, code: string, now: number) {
+  const usable = and(eq(otpCodes.phone, phone), isNull(otpCodes.consumedAt), gt(otpCodes.expiresAt, new Date(now)));
+  const taken = await db.update(otpCodes).set({ consumedAt: new Date(now) }).where(and(usable, eq(otpCodes.codeHash, hashCode(phone, code)))).returning({ id: otpCodes.id });
+  if (taken.length) return;
+  const [other] = await db.select({ id: otpCodes.id }).from(otpCodes).where(usable).limit(1);
+  throw other ? wrongCode() : expired();
+}
+
+/** Only the newest code counts, and the guess is counted before it is compared so parallel guesses cannot share one. */
+async function takeNewestCode(db: Db, phone: string, code: string, now: number) {
+  const [newest] = await db.select({ id: otpCodes.id }).from(otpCodes).where(eq(otpCodes.phone, phone)).orderBy(desc(otpCodes.createdAt)).limit(1);
+  if (!newest) throw expired();
+  const unused = and(eq(otpCodes.id, newest.id), isNull(otpCodes.consumedAt), gt(otpCodes.expiresAt, new Date(now)));
+  const [guess] = await db
+    .update(otpCodes)
+    .set({ attempts: sql`${otpCodes.attempts} + 1` })
+    .where(and(unused, lt(otpCodes.attempts, MAX_ATTEMPTS)))
+    .returning({ codeHash: otpCodes.codeHash });
+  if (!guess) throw expired();
+  if (!timingSafeEqual(Buffer.from(guess.codeHash), Buffer.from(hashCode(phone, code)))) throw wrongCode();
+  const taken = await db.update(otpCodes).set({ consumedAt: new Date(now) }).where(unused).returning({ id: otpCodes.id });
+  if (!taken.length) throw expired();
 }
 
 export async function verifyOtp(db: Db, rawPhone: string, code: string, now = Date.now()): Promise<StaffUser> {
   const phone = normalizeIndianPhone(rawPhone);
   if (!phone || !/^\d{6}$/.test(code)) throw badRequest("Enter the 6-digit code");
-  const [otp] = await db
-    .select()
-    .from(otpCodes)
-    .where(and(eq(otpCodes.phone, phone), isNull(otpCodes.consumedAt), gt(otpCodes.expiresAt, new Date(now))))
-    .orderBy(desc(otpCodes.createdAt))
-    .limit(1);
-  if (!otp || otp.attempts >= MAX_ATTEMPTS) throw new StoreError(401, "Code expired. Ask for a new one.");
-  const ok = timingSafeEqual(Buffer.from(otp.codeHash), Buffer.from(hashCode(phone, code)));
-  if (!ok) {
-    await db.update(otpCodes).set({ attempts: otp.attempts + 1 }).where(eq(otpCodes.id, otp.id));
-    throw new StoreError(401, "Wrong code");
-  }
-  await db.update(otpCodes).set({ consumedAt: new Date(now) }).where(eq(otpCodes.id, otp.id));
-  const [staff] = await db.select().from(staffUsers).where(eq(staffUsers.phone, phone));
-  if (!staff) throw new StoreError(401, "Not a staff number");
-  return staff;
+  const found = await staffByPhone(db, phone);
+  if (!found) throw expired();
+  await (found.isCodePublic ? takeDemoCode : takeNewestCode)(db, phone, code, now);
+  return found.staff;
 }
 
 export async function getStaff(db: Db, staffId: string): Promise<StaffUser | null> {

@@ -55,14 +55,14 @@ export function LoginForm({ demoAccounts }: { demoAccounts: Array<{ label: strin
           {step === "phone" ? (
             <VStack gap={3}>
               <TextInput label="Mobile number" type="tel" inputMode="tel" value={phone} onChange={setPhone} placeholder="98450 12345" onEnter={sendCode} />
-              <Button label="Send code" variant="primary" clickAction={sendCode} />
+              <Button label="Get a code" variant="primary" clickAction={sendCode} />
             </VStack>
           ) : (
             <VStack gap={3}>
               {demoCode ? (
-                <Banner status="info" title={`Demo code: ${demoCode}`} description="Shown on screen because this is the demo. A live account gets it by SMS or WhatsApp." />
+                <Banner status="info" title={`Demo code: ${demoCode}`} description="Shown on screen because this is the demo business." />
               ) : (
-                <Banner status="info" title="If this number belongs to a staff account, a code is on its way." />
+                <Banner status="info" title="No code can be delivered yet" description="SMS and WhatsApp are not connected, so only the demo accounts below can sign in here." />
               )}
               <TextInput label="6-digit code" inputMode="numeric" value={code} onChange={setCode} onEnter={verify} hasAutoFocus />
               <HStack gap={2}>
