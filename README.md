@@ -6,6 +6,15 @@
 
 **Status:** MVP, demo data, simulated messaging and payments. Every name, phone number and UPI ID in the demo is fictional.
 
+**What is simulated:** no WhatsApp, SMS or payment provider is connected.
+
+- Messages are written to an outbox as "Prepared, not sent". Nobody receives them, and nothing reads replies.
+- One-time codes reach nobody, so only the demo business, whose codes show on screen, can sign in.
+- UPI links open the payer's own UPI app. NestKeep does not see the payment: a rent or deposit amount counts only after staff record it.
+- There is no scheduler. Reminders are prepared when the owner taps a button, and old ID files are deleted when staff open the app.
+
+The next paragraph and the feature table describe the full plan. [Built vs planned](#features-built-vs-planned) says what exists today.
+
 NestKeep runs the daily business of PGs, hostels and co-living operators in India (20–500 beds). Rent is collected by UPI Autopay and payment links with automatic reminders and late fees. A QR code in every room and common area lets residents raise complaints and maintenance tickets, see the food menu and opt out of meals (so the kitchen cooks less and wastes less), and log visitors. Owners get bed-level vacancy, KYC and police-verification records, electricity sub-meter billing, notice-period and deposit tracking, and a lead page that fills empty beds.
 
 ## Who it is for
@@ -62,7 +71,7 @@ pnpm dev                    # http://localhost:3000 (next dev --webpack)
 - The database is PGlite, a file at `./.data/pglite`. It migrates and seeds the demo business on first start. Set `DATABASE_URL` to use a real Postgres instead.
 - `pnpm db:seed` seeds the demo business if it is missing (safe to run twice); `pnpm db:seed -- --reset` deletes and re-creates it. Owners can also reset it from **Settings**.
 - `pnpm db:migrate` applies the committed SQL migrations to `DATABASE_URL`.
-- KYC files go to `./.data/uploads`, encrypted with AES-256-GCM (key from `KYC_KEY` or `SESSION_SECRET`).
+- KYC files go to `./.data/uploads`, encrypted with AES-256-GCM (key from `KYC_KEY` or `SESSION_SECRET`). Resetting the demo deletes the demo's files too.
 - QR codes and WhatsApp links use `APP_URL` (`https://nestkeep.craftlayer.store` in production, `http://localhost:31NN` in dev).
 - Checks: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`, then `pnpm exec astryx doctor --built .next`.
 - `pnpm db:generate` writes a new SQL migration after a schema change (`src/server/db/migrations`, committed).
@@ -87,11 +96,11 @@ pnpm cf-typegen                               # regenerate cloudflare-env.d.ts
 | Binding | `ASSETS` | Static assets from `.open-next/assets` |
 | Binding | `WORKER_SELF_REFERENCE` | Service binding to itself (OpenNext) |
 | Var | `APP_URL` | `https://nestkeep.craftlayer.store`, used in QR codes and WhatsApp links |
-| Var (optional) | `DEMO_MODE` | `1` shows OTPs on screen (demo only) |
+| Var (optional) | `DEMO_MODE` | `1` shows OTPs on screen, for staff of the demo business only |
 | Secret | `SESSION_SECRET` | Required, 16+ characters. Signs session cookies; KYC key fallback |
 | Secret | `KYC_KEY` | Recommended. Key source for KYC file encryption. Must never change once files exist |
 
-On Workers the app does not migrate or seed at runtime, writes nothing to the filesystem, and never loads PGlite (the Cloudflare build aliases it away). Rate limits are in memory per isolate.
+On Workers the app does not migrate or seed at runtime, writes nothing to the filesystem, and never loads PGlite (the Cloudflare build aliases it away). Rate limits are in memory per isolate and keyed by `cf-connecting-ip`; `x-forwarded-for` is used only when that header is missing (local runs).
 
 ## Demo walkthrough
 
@@ -99,15 +108,15 @@ On Workers the app does not migrate or seed at runtime, writes nothing to the fi
 |---|---|---|
 | 1 | `/` | Landing page with "Try the demo" and links to a demo room QR, move-in form and gate QR |
 | 2 | `/login` | Owner `+91 99000 11111` (Ramesh Gowda) or warden `+91 99000 22222` (Lakshmi Nair). The OTP is shown on screen, labelled demo |
-| 3 | `/app` | Owner dashboard: occupancy, rent collected vs due, overdue, defaulters, open complaints and SLA breaches, notices, deposits held, police verification, WhatsApp stats. "Run today's jobs" sends due reminders and the owner digest |
-| 4 | `/app/beds` | Vacancy board per property and room: occupied, on notice, reserved, vacant, blocked. Assign an applicant to a vacant bed |
+| 3 | `/app` | Owner dashboard: occupancy, rent collected vs due, overdue, defaulters, open complaints and SLA breaches, notices, deposits held and still due, police verification, WhatsApp stats. "Run today's jobs" prepares due reminders and the owner digest (simulated, not sent) |
+| 4 | `/app/beds` | Vacancy board per property and room: occupied, on notice, reserved, vacant, blocked. Assign an applicant to a vacant bed and type the deposit received now (₹0 unless you change it); the rest shows as due |
 | 5 | `/app/rent` | Monthly ledger: due dates, late fees (per-day after grace, capped), part payments, waive fee, UPI intent link, remind |
-| 6 | `/app/residents/<id>` | Details, KYC upload (masked ID, encrypted file), police verification status, notice, deposit settlement, ledger, consent history |
-| 7 | `/q/<token>` | Room or common-area QR (from `/app/qr`): raise a complaint, today's menu, visitor sign-in, get my resident link |
-| 8 | `/join/<token>` | Move-in form with house rules, privacy notice and two separate, unticked WhatsApp consents |
-| 9 | `/r/<token>` | Resident page (sent on WhatsApp): pay by UPI, skip meals before the cut-off, complaints, give notice, change consent |
+| 6 | `/app/residents/<id>` | Details, KYC upload (last 4 characters of the ID number, encrypted file, no Aadhaar files), delete a document, police verification status, deposit received and due, notice, deposit settlement, ledger, consent history |
+| 7 | `/q/<token>` | Room or common-area QR (from `/app/qr`): raise a complaint, today's menu, visitor sign-in, ask for my resident link (prepared in the outbox) |
+| 8 | `/join/<token>` | Move-in form with house rules, privacy notice and two separate, unticked WhatsApp consents. A number that is already saved keeps its details and consent, and gets no link back |
+| 9 | `/r/<token>` | Resident page (private link, opened from the resident's page in the staff app): pay by UPI, see the deposit received, skip meals before the cut-off, complaints, give notice, change consent |
 | 10 | `/app/tickets`, `/app/meals`, `/app/visitors` | Warden screens: complaint queue with status and assignee, kitchen headcount and menu, visitor log with check-out |
-| 11 | `/app/messages` | Simulated WhatsApp outbox; send an offer (only opted-in residents receive it; the rest show as skipped) |
+| 11 | `/app/messages` | Simulated WhatsApp outbox; prepare an offer (only for opted-in residents; the rest show as skipped) |
 | 12 | `/app/qr`, `/app/settings` | Printable QR sheet; rent rules, UPI ID, properties, rooms, beds; demo reset |
 
 ## Features: built vs planned
@@ -116,16 +125,16 @@ On Workers the app does not migrate or seed at runtime, writes nothing to the fi
 |---|---|---|
 | Property, room, bed setup | P0 | Built (forms; Excel import planned) |
 | Bed board | P0 | Built |
-| Rent ledger and invoices, partial payments, receipts | P0 | Built (receipts as simulated WhatsApp) |
+| Rent ledger and invoices, partial payments, receipts | P0 | Built (receipts are prepared WhatsApp messages, not sent) |
 | UPI payment links | P0 | Built as UPI intent links to the owner's VPA. Autopay mandates planned (needs a gateway) |
-| Auto reminders (-3, 0, +3, +7 days) and late fees | P0 | Built, deduplicated per invoice and stage, owner can waive |
+| Auto reminders (-3, 0, +3, +7 days) and late fees | P0 | Built as prepared messages, one per invoice and stage, when the owner runs them. Nothing is sent. Owner can waive the fee |
 | Room QR complaints with SLA and status | P0 | Built (photo upload and resident rating planned) |
-| Tenant onboarding, KYC vault, consent records | P0 | Built |
+| Tenant onboarding, KYC vault, consent records | P0 | Built. No Aadhaar files. ID files are deleted 180 days after move-out (365 days after upload if the person never moves in), the next time staff open the app |
 | Police-verification packet | P0 | Status tracking built; pre-filled state PDF planned |
-| Owner dashboard and WhatsApp daily digest | P0 | Built |
+| Owner dashboard and WhatsApp daily digest | P0 | Built (digest prepared, not sent) |
 | Food menu and meal opt-out with kitchen headcount | P1 | Built |
-| Notice period and deposit settlement | P1 | Built |
-| Visitor log by QR | P1 | Built (host approval planned) |
+| Notice period and deposit settlement | P1 | Built. One running total of deposit received per stay; a dated entry per receipt is planned |
+| Visitor log by QR | P1 | Built (host approval and automatic deletion of old entries planned) |
 | Electricity sub-meter billing, vacancy lead page, rent agreement e-sign, referral rewards | P1 | Planned |
 | Multi-property roles, accounting export, expenses, DigiLocker | P2 | Planned |
 

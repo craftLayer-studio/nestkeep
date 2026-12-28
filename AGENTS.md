@@ -45,7 +45,7 @@ Read this before editing any NestKeep doc or building any NestKeep feature.
 | Rent collection is the P0 anchor, not food or QR | Rent is the owner's biggest daily pain and the strongest retention hook |
 | Money goes to the owner's account directly (Razorpay route or owner's own UPI); NestKeep does not hold funds | Avoids payment-aggregator licensing |
 | Police verification: prepare and track the packet; owner submits on the state portal | Portals differ by state and need the owner's login |
-| Store masked Aadhaar only; full documents encrypted; delete after exit plus retention period | DPDP purpose and storage limitation |
+| No Aadhaar files, only the last 4 digits; other ID files encrypted; delete after exit plus retention period | Software cannot tell whether an image is masked; DPDP purpose and storage limitation |
 | Electricity billed at actual per-unit cost by default | Reselling power above tariff can breach state electricity rules (to be verified per state) |
 | No brokerage or listing marketplace in year 1 | Focus on operations; lead page drives owner's own leads |
 
@@ -92,10 +92,15 @@ Next.js 16 (App Router, webpack) + React 19, TypeScript strict, Astryx design sy
 - Money is integer paise; times are UTC `timestamptz`, calendar dates are IST `YYYY-MM-DD`. Display in Asia/Kolkata.
 - Never trust client totals: balances, late fees and payment limits are computed on the server (`invoiceView`).
 - Every business row has `org_id`; every query filters by it. Residents are keyed by E.164 phone per org.
-- Consent: two separate, unticked opt-ins (service, marketing), each change recorded in `consent_records`. Only the messaging adapter sends, and it checks consent.
-- Public QR tokens and resident links are 128-bit random tokens; public endpoints are rate-limited.
+- Consent: two separate, unticked opt-ins (service, marketing), each change recorded in `consent_records`. Only the messaging adapter writes messages, and it checks consent.
+- Messages are simulated: status `prepared` (old rows say `sent`). No screen, toast or message body may say a message was or will be sent, or that a reply does something. `src/components/wording.test.ts` checks the screens.
+- Public QR tokens and resident links are 128-bit random tokens; public endpoints are rate-limited by `clientIp` (`cf-connecting-ip` first).
+- A phone number typed on a public page proves nothing: a saved number keeps its details, consent and link, and the answer is the same either way.
+- Money and status changes run in one transaction that locks the parent row first (`lockTenancy` for anything on a stay) and checks again after the lock. Screens send the balance or total they showed, so a second tap is refused.
+- Deposit received (`tenancies.deposit_paid_paise`) is only what staff typed, never assumed. It is one running total; there is no row per receipt yet.
+- One-time codes are shown only for staff of the demo business. Everyone else: newest code only, and the guess is counted before it is compared.
 - Roles (`owner`, `warden`) are checked on the server in every staff route. Warden: beds (read), residents, KYC upload, police status, tickets, meals, visitors. Owner: everything.
-- KYC: store masked ID numbers only; files encrypted at rest; retention date set, shortened at exit.
+- KYC: store masked ID numbers only; refuse Aadhaar files (old ones stay readable and deletable); type read from the bytes; files encrypted at rest; retention date set, shortened at exit. `deleteExpiredKycFiles` runs in the staff layout and the daily jobs because there is no scheduler. Bump `NOTICE_VERSION` when the notice text changes.
 - UI: start pages from Astryx templates and components; no raw `div`/`span` layout, no hex or px, no Tailwind. Brand colours via the theme only.
 - Commits: conventional (`feat:`, `fix:`, `docs:`, `test:`, `chore:`). No AI co-author trailers or "Generated with" lines.
 
