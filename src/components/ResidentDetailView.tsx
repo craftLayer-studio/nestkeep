@@ -195,21 +195,24 @@ export function ResidentDetailView(props: {
             <ListItem
               key={d.id}
               label={`${DOC_LABELS[d.docType as DocType] ?? d.docType}${d.maskedNumber ? `: ${d.maskedNumber}` : ""}`}
-              description={`Added ${formatDateTime(new Date(d.createdAt).getTime())}${fileNote(d)}${d.hasFile && d.docType === "aadhaar" ? ". This file may show the full Aadhaar number. The owner should delete it." : ""}`}
-              endContent={
-                isOwner ? (
-                  <HStack gap={2} vAlign="center">
-                    {d.hasFile ? (
-                      <Link href={`/api/staff/documents?id=${d.id}`} isExternalLink>
-                        View file
-                      </Link>
-                    ) : null}
-                    <Button label="Delete" size="sm" variant="ghost" onClick={() => setDeleting(d)} />
-                  </HStack>
-                ) : d.hasFile ? (
-                  <Badge label="File on record" />
-                ) : undefined
+              description={
+                <VStack gap={1} hAlign="start">
+                  <Text type="supporting" color="secondary">
+                    {`Added ${formatDateTime(new Date(d.createdAt).getTime())}${fileNote(d)}${d.hasFile && d.docType === "aadhaar" ? ". This file may show the full Aadhaar number. The owner should delete it." : ""}`}
+                  </Text>
+                  {isOwner ? (
+                    <HStack gap={2} vAlign="center" wrap="wrap">
+                      {d.hasFile ? (
+                        <Link href={`/api/staff/documents?id=${d.id}`} isExternalLink>
+                          View file
+                        </Link>
+                      ) : null}
+                      <Button label="Delete" size="sm" variant="ghost" onClick={() => setDeleting(d)} />
+                    </HStack>
+                  ) : null}
+                </VStack>
               }
+              endContent={!isOwner && d.hasFile ? <Badge label="File on record" /> : undefined}
             />
           ))}
         </List>

@@ -43,7 +43,7 @@ export async function readForm(request: Request, maxBytes: number): Promise<Form
     size += part.value.byteLength;
     if (size > maxBytes) {
       await reader?.cancel();
-      throw new BadRequest("Request too large");
+      throw new BadRequest("The file is too large");
     }
     chunks.push(part.value);
   }
