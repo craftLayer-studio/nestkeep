@@ -1,5 +1,7 @@
 # 08 Build spec: NestKeep
 
+> **Status, 29 December 2026:** the safety fixes that need no database change are done. Where this file says what the code does "today", it means the code before those fixes; the [README](../README.md) says what is built now. Features that need new tables are not built yet.
+
 This turns [07-deep-research.md](07-deep-research.md) into work. Source links and access dates are in 07. Numbers marked (estimate) are our starting values and should sit in one place in the code.
 
 Rules for every feature:
